@@ -26,6 +26,12 @@ class ImportLine {
   /// loại từ do người dùng gõ nên không qua AI, không bị gộp đồng nghĩa.
   final bool manual;
 
+  /// Từ đã có trong bộ từ: nghĩa cũ đã lưu (để preview hiện "Thêm nghĩa").
+  final String existingMeaning;
+
+  /// Dòng này sẽ bổ sung nghĩa mới vào từ đã có thay vì bị bỏ qua.
+  final bool appendMeaning;
+
   String? error; // null = hợp lệ.
 
   static const String errorDuplicateInDb = 'Trùng từ';
@@ -52,6 +58,8 @@ class ImportLine {
     this.mergedInto = '',
     this.topicTag = '',
     this.manual = false,
+    this.existingMeaning = '',
+    this.appendMeaning = false,
     this.error,
   }) : synonyms = synonyms ?? <String>[];
 
@@ -77,6 +85,8 @@ class ImportLine {
     List<String>? synonyms,
     String? mergedInto,
     String? topicTag,
+    String? existingMeaning,
+    bool? appendMeaning,
     String? error,
   }) {
     return ImportLine(
@@ -90,6 +100,8 @@ class ImportLine {
       mergedInto: mergedInto ?? this.mergedInto,
       topicTag: topicTag ?? this.topicTag,
       manual: manual,
+      existingMeaning: existingMeaning ?? this.existingMeaning,
+      appendMeaning: appendMeaning ?? this.appendMeaning,
       error: error ?? this.error,
     );
   }
@@ -98,12 +110,14 @@ class ImportLine {
 /// Kết quả import.
 class ImportResult {
   final int insertedCount;
+  final int updatedCount;
   final int totalValid;
   final bool cancelled;
   final List<BulkAddFailure> failedWords;
 
   const ImportResult({
     required this.insertedCount,
+    this.updatedCount = 0,
     required this.totalValid,
     required this.cancelled,
     this.failedWords = const [],
@@ -506,6 +520,23 @@ class BulkWordImporter {
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 
+  /// Ghép nghĩa mới vào nghĩa đã lưu, mỗi nghĩa cách nhau `; ` và bỏ nghĩa đã
+  /// có (so khớp lowercase, bỏ khoảng trắng thừa).
+  static String _mergeMeanings(String existing, String incoming) {
+    final parts = <String>[];
+    final seen = <String>{};
+    for (final raw in [existing, incoming]) {
+      for (final piece in raw.split(RegExp(r'[;\n]+'))) {
+        final value = piece.trim();
+        if (value.isEmpty) continue;
+        final key = _meaningKey(value);
+        if (!seen.add(key)) continue;
+        parts.add(value);
+      }
+    }
+    return parts.join('; ');
+  }
+
   /// Kiem tra tu trung bang 1 request duy nhat. Danh dau `Trùng từ`
   /// trên tất cả dòng có cùng word (case-insensitive), kèm nghĩa + loại từ
   /// đã lưu để bảng import hiển thị được.
@@ -547,6 +578,17 @@ class BulkWordImporter {
       if (l.error != null) return l;
       final hit = existing[l.word.toLowerCase()];
       if (hit == null) return l;
+      // Dòng thủ công có nghĩa mới -> bổ sung vào từ đã có thay vì bỏ qua.
+      if (l.manual && l.meaning.isNotEmpty) {
+        final merged = _mergeMeanings(hit.meaning, l.meaning);
+        if (_meaningKey(merged) != _meaningKey(hit.meaning)) {
+          return l.copyWith(
+            meaning: merged,
+            existingMeaning: hit.meaning,
+            appendMeaning: true,
+          );
+        }
+      }
       return l.copyWith(
         error: ImportLine.errorDuplicateInDb,
         meaning: hit.meaning,
@@ -622,17 +664,19 @@ class BulkWordImporter {
 
     final failures = <BulkAddFailure>[];
     final addBulk = bulkAdd ?? _db.bulkAddCategoryWords;
+    // Dòng bổ sung nghĩa không cần phát âm (từ đã có).
+    final inserts = valid.where((l) => !l.appendMeaning).toList();
 
     // Giai doan 1: fetch phat am song song (có progress từng từ)
     pronunciations.clear();
     onProgress?.call(0, valid.length);
-    onFetchProgress?.call(0, valid.length);
+    onFetchProgress?.call(0, inserts.length);
     if (pronunciationsOverride != null) {
       pronunciations.addAll(pronunciationsOverride);
-      onFetchProgress?.call(valid.length, valid.length);
+      onFetchProgress?.call(inserts.length, inserts.length);
     } else {
       await _fetchPronunciations(
-        valid,
+        inserts,
         onFetchProgress: onFetchProgress,
         isCancelled: isCancelled,
       );
@@ -654,6 +698,7 @@ class BulkWordImporter {
     const maxRetryRounds = 2;
     var remaining = valid;
     var inserted = 0;
+    var updated = 0;
     var resolved = 0;
     var round = 0;
 
@@ -665,6 +710,7 @@ class BulkWordImporter {
       if (isCancelled?.call() ?? false) {
         return ImportResult(
           insertedCount: inserted,
+          updatedCount: updated,
           totalValid: valid.length,
           cancelled: true,
           failedWords: failures,
@@ -696,7 +742,8 @@ class BulkWordImporter {
             allowSplit: round == 0,
           );
           inserted += result.insertedCount;
-          resolved += result.insertedCount;
+          updated += result.updatedCount;
+          resolved += result.insertedCount + result.updatedCount;
           for (final failure in result.failed) {
             final line = lineByWord[failure.word.toLowerCase()];
             if (failure.retryable && round < maxRetryRounds && line != null) {
@@ -714,6 +761,7 @@ class BulkWordImporter {
       if (cancelled) {
         return ImportResult(
           insertedCount: inserted,
+          updatedCount: updated,
           totalValid: valid.length,
           cancelled: true,
           failedWords: failures,
@@ -728,6 +776,7 @@ class BulkWordImporter {
     onProgress?.call(valid.length, valid.length);
     return ImportResult(
       insertedCount: inserted,
+      updatedCount: updated,
       totalValid: valid.length,
       cancelled: false,
       failedWords: failures,
@@ -767,6 +816,7 @@ class BulkWordImporter {
         );
         return BulkAddResult(
           insertedCount: first.insertedCount + second.insertedCount,
+          updatedCount: first.updatedCount + second.updatedCount,
           failed: [...first.failed, ...second.failed],
         );
       }
@@ -796,6 +846,7 @@ class BulkWordImporter {
         'topicTag': l.topicTag,
         'commonSynonyms': l.commonSynonyms,
         'collocations': l.collocations,
+        'appendMeaning': l.appendMeaning,
       }).toList();
 
   bool _isAuthError(String message) =>

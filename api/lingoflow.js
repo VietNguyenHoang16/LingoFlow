@@ -137,6 +137,23 @@ function normalizeCollocations(value) {
   return out.join(' · ');
 }
 
+// Ghep nghia moi vao nghia da luu, cach nhau "; " va bo nghia trung.
+function appendMeanings(existing, incoming) {
+  const parts = [];
+  const seen = new Set();
+  for (const raw of [existing, incoming]) {
+    for (const piece of String(raw || '').split(/[;\n]+/)) {
+      const value = piece.trim();
+      if (!value) continue;
+      const key = value.toLowerCase().replace(/\s+/g, ' ');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      parts.push(value);
+    }
+  }
+  return parts.join('; ');
+}
+
 function mapWordRow(row) {
   return {
     id: asInt(row.id),
@@ -980,29 +997,55 @@ async function handleAction(action, data) {
 
     case 'bulkAddWords': {
       const items = Array.isArray(data.words) ? data.words : [];
-      if (items.length === 0) return { insertedCount: 0, failed: [] };
+      if (items.length === 0) return { insertedCount: 0, updatedCount: 0, failed: [] };
 
       // Mot list duy nhat cho moi user: bo listId/category tu client.
       const listId = await ensureCanonicalList(data.userId);
 
-      // Loai tu trung (theo user, khong phai chi trong list nay).
+      // Loai tu trung (theo user, khong phai chi trong list nay). Lay kem id +
+      // nghia de dong thao tac "them nghia" ghi vao dung tu da co.
       const lowerWords = [...new Set(items.map((it) => String(it.word || '').toLowerCase()).filter(Boolean))];
       const existingRows = lowerWords.length > 0 ? await query(
-        `SELECT DISTINCT LOWER(vw.word) AS w
+        `SELECT DISTINCT ON (LOWER(vw.word))
+                vw.id, LOWER(vw.word) AS w, vw.meaning
          FROM vocabulary_words vw
          JOIN vocabulary_lists vl ON vw.list_id = vl.id
-         WHERE vl.user_id = $1 AND LOWER(vw.word) = ANY($2)`,
+         WHERE vl.user_id = $1 AND LOWER(vw.word) = ANY($2)
+         ORDER BY LOWER(vw.word), vw.id`,
         [data.userId, lowerWords],
       ) : [];
-      const existing = new Set(existingRows.map((row) => row.w));
+      const existing = new Map(existingRows.map((row) => [
+        row.w,
+        { id: asInt(row.id), meaning: row.meaning || '' },
+      ]));
 
       const candidates = [];
       const seenInPayload = new Set();
+      let updatedCount = 0;
       for (const it of items) {
         const word = String(it.word || '').trim();
         if (!word) continue;
         const lower = word.toLowerCase();
-        if (existing.has(lower) || seenInPayload.has(lower)) continue;
+        const hit = existing.get(lower);
+        if (hit) {
+          // Chi dong thao tac moi duoc bo sung nghia; dong AI / trung thuong
+          // van bi bo qua nhu cu.
+          if (it.appendMeaning === true) {
+            const before = String(hit.meaning || '').trim();
+            const merged = appendMeanings(before, it.meaning || '');
+            if (merged !== before) {
+              await query(
+                `UPDATE vocabulary_words SET meaning = $1
+                 WHERE id = $2 AND list_id IN (SELECT id FROM vocabulary_lists WHERE user_id = $3)`,
+                [merged, hit.id, data.userId],
+              );
+              hit.meaning = merged;
+              updatedCount += 1;
+            }
+          }
+          continue;
+        }
+        if (seenInPayload.has(lower)) continue;
         seenInPayload.add(lower);
         candidates.push({
           word,
@@ -1017,7 +1060,7 @@ async function handleAction(action, data) {
           commonness: normalizeCommonness(it.commonness),
         });
       }
-      if (candidates.length === 0) return { insertedCount: 0, failed: [] };
+      if (candidates.length === 0) return { insertedCount: 0, updatedCount, failed: [] };
 
       const aiChain = createAiChain(await getUserAiConfigs(data.userId));
       // Moi tu import duoc AI lay luon trinh do CEFR + do thong dung (neu chua co).
@@ -1116,7 +1159,7 @@ async function handleAction(action, data) {
           }
         }
       }
-      return { insertedCount, failed };
+      return { insertedCount, updatedCount, failed };
     }
 
     case 'bulkDeleteWords': {

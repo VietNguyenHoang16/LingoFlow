@@ -21,9 +21,14 @@ class BulkAddFailure {
 
 class BulkAddResult {
   final int insertedCount;
+  final int updatedCount;
   final List<BulkAddFailure> failed;
 
-  const BulkAddResult({required this.insertedCount, this.failed = const []});
+  const BulkAddResult({
+    required this.insertedCount,
+    this.updatedCount = 0,
+    this.failed = const [],
+  });
 }
 
 /// Nghia tieng Viet + loai tu do AI lay cho mot tu. `error` khac rong khi AI
@@ -399,6 +404,7 @@ class DatabaseService {
         : <BulkAddFailure>[];
     return BulkAddResult(
       insertedCount: _asInt(result['insertedCount']),
+      updatedCount: _asInt(result['updatedCount']),
       failed: failed,
     );
   }

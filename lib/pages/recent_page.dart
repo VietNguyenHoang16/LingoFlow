@@ -268,7 +268,7 @@ class _RecentPageState extends State<RecentPage> {
       WordChangeBus().notifyChanged('bulk-import');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Đã thêm $inserted từ')),
+          SnackBar(content: Text('Đã lưu $inserted từ')),
         );
       }
     }

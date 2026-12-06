@@ -483,5 +483,111 @@ void main() {
       expect(sent.single['topicTag'], 'gym');
       expect(sent.single['wordType'], 'adjective');
     });
+
+    test('tu da co + dong thu cong co nghia moi -> bo sung nghia', () async {
+      final client = MockClient((request) async {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {'word': 'collar', 'meaning': 'cổ áo', 'wordType': 'noun'},
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      final lines = importer.parseWords('1 :: collar :: cái kẹp cố định tạ');
+      final checked = await http.runWithClient(
+        () => importer.checkDuplicates(1, lines),
+        () => client,
+      );
+
+      final line = checked.single;
+      expect(line.appendMeaning, isTrue);
+      expect(line.existingMeaning, 'cổ áo');
+      expect(line.meaning, 'cổ áo; cái kẹp cố định tạ');
+      expect(line.error, isNull);
+      expect(line.isValid, isTrue);
+    });
+
+    test('nghia moi da co trong nghia cu -> van bao trung', () async {
+      final client = MockClient((request) async {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'word': 'collar',
+                'meaning': 'cổ áo; cái kẹp cố định tạ',
+                'wordType': 'noun',
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      final lines = importer.parseWords('1 :: collar :: cái kẹp cố định tạ');
+      final checked = await http.runWithClient(
+        () => importer.checkDuplicates(1, lines),
+        () => client,
+      );
+
+      expect(checked.single.appendMeaning, isFalse);
+      expect(checked.single.error, 'Trùng từ');
+    });
+
+    test('gop nghia moi vao cu, bo phan da co', () async {
+      final client = MockClient((request) async {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {'word': 'collar', 'meaning': 'cổ áo', 'wordType': 'noun'},
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      final lines = importer.parseWords(
+        '1 :: collar :: cổ áo; cái kẹp cố định tạ',
+      );
+      final checked = await http.runWithClient(
+        () => importer.checkDuplicates(1, lines),
+        () => client,
+      );
+
+      expect(checked.single.meaning, 'cổ áo; cái kẹp cố định tạ');
+    });
+
+    test('importBatch gui appendMeaning va dem updatedCount', () async {
+      final sent = <Map<String, dynamic>>[];
+      final result = await importer.importBatch(
+        1,
+        [
+          ImportLine(
+            lineNumber: 1,
+            rawLine: '1 :: collar :: cái kẹp cố định tạ',
+            word: 'collar',
+            meaning: 'cổ áo; cái kẹp cố định tạ',
+            wordType: 'noun',
+            manual: true,
+            existingMeaning: 'cổ áo',
+            appendMeaning: true,
+          ),
+        ],
+        pronunciationsOverride: const <String, String>{},
+        bulkAdd: (userId, category, words) async {
+          sent.addAll(words);
+          return BulkAddResult(insertedCount: 0, updatedCount: 1);
+        },
+      );
+
+      expect(result.insertedCount, 0);
+      expect(result.updatedCount, 1);
+      expect(sent.single['appendMeaning'], isTrue);
+    });
   });
 }

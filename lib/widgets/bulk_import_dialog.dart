@@ -75,6 +75,7 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
   // Số dòng (theo lineNumber) người dùng đã bấm loại trừ ở bước preview.
   final Set<int> _excluded = <int>{};
   int _validCount = 0;
+  int _appendCount = 0;
   int _excludedCount = 0;
   int _errorCount = 0;
   int _duplicateCount = 0;
@@ -88,6 +89,7 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
   // 0: đang lấy phát âm, 1: đang lưu
   int _phase = 0;
   int _inserted = 0;
+  int _updated = 0;
   bool _wasCancelled = false;
   List<BulkAddFailure> _failedWords = const [];
   String? _retryLabel;
@@ -166,12 +168,17 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
     }
   }
 
+  /// Số từ sẽ được xử lý: thêm mới + bổ sung nghĩa cho từ đã có.
+  int get _importCount => _validCount + _appendCount;
+
   void _applyCounts(List<ImportLine> lines) {
-    int valid = 0, dup = 0, excluded = 0, merged = 0;
+    int valid = 0, append = 0, dup = 0, excluded = 0, merged = 0;
     for (final l in lines) {
       if (l.isValid) {
         if (_excluded.contains(l.lineNumber)) {
           excluded++;
+        } else if (l.appendMeaning) {
+          append++;
         } else {
           valid++;
         }
@@ -182,10 +189,11 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
       }
     }
     _validCount = valid;
+    _appendCount = append;
     _excludedCount = excluded;
     _duplicateCount = dup;
     _mergedCount = merged;
-    _errorCount = lines.length - valid - excluded - dup - merged;
+    _errorCount = lines.length - valid - append - excluded - dup - merged;
   }
 
   /// "2 đã có, 1 gộp nghĩa, 3 không dùng được" - chỉ liệt kê phần khác 0.
@@ -214,11 +222,12 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
       _stage = 2;
       _cancelled = false;
       _done = 0;
-      _total = _validCount;
+      _total = _importCount;
       _fetched = 0;
       _fetchTotal = _validCount;
       _phase = 0;
       _inserted = 0;
+      _updated = 0;
       _wasCancelled = false;
       _failedWords = const [];
       _retryLabel = null;
@@ -270,6 +279,7 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
     if (!mounted) return;
     setState(() {
       _inserted = result.insertedCount;
+      _updated = result.updatedCount;
       _wasCancelled = result.cancelled;
       _failedWords = result.failedWords;
       _stage = 3;
@@ -280,8 +290,8 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
     if (widget.closeOnSuccess &&
         !result.cancelled &&
         result.failedWords.isEmpty &&
-        result.insertedCount > 0) {
-      Navigator.of(context).pop(result.insertedCount);
+        (result.insertedCount > 0 || result.updatedCount > 0)) {
+      Navigator.of(context).pop(result.insertedCount + result.updatedCount);
     }
   }
 
@@ -289,7 +299,7 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
     if (_stage == 2) {
       setState(() => _cancelled = true);
     } else {
-      Navigator.of(context).pop(_inserted);
+      Navigator.of(context).pop(_inserted + _updated);
     }
   }
 
@@ -299,11 +309,13 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
       _lines = const [];
       _excluded.clear();
       _excludedCount = 0;
+      _appendCount = 0;
+      _updated = 0;
     });
   }
 
   void _close() {
-    Navigator.of(context).pop(_inserted);
+    Navigator.of(context).pop(_inserted + _updated);
   }
 
   @override
@@ -383,7 +395,8 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
           'Mỗi dòng một từ. Chỉ ghi từ (vd serendipity) thì AI tự lấy nghĩa, phân '
           'loại và gộp từ đồng nghĩa. Viết theo quy tắc POS :: từ :: nghĩa :: common '
           'để nhập thủ công, vd 2 :: give up :: từ bỏ :: quit · abandon (không cần AI). '
-          'Dòng bắt đầu # là comment, dòng trống bị bỏ qua.',
+          'Từ đã có mà bạn ghi nghĩa mới theo quy tắc này thì nghĩa mới được nối '
+          'vào sau bằng dấu ;. Dòng bắt đầu # là comment, dòng trống bị bỏ qua.',
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurface.withAlpha(150),
             fontFamily: 'Be Vietnam Pro',
@@ -484,6 +497,8 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
           runSpacing: 4,
           children: [
             _stat('Hợp lệ', _validCount, theme.colorScheme.primary),
+            if (_appendCount > 0)
+              _stat('Thêm nghĩa', _appendCount, theme.colorScheme.secondary),
             if (_excludedCount > 0)
               _stat('Đã loại trừ', _excludedCount, theme.colorScheme.outline),
             _stat('Không dùng được', _errorCount, theme.colorScheme.error),
@@ -717,9 +732,11 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
               return Transform.scale(scale: scale, child: child);
             },
             child: Icon(
-              _inserted > 0 ? Icons.check_circle_rounded : Icons.info_rounded,
+              _inserted + _updated > 0
+                  ? Icons.check_circle_rounded
+                  : Icons.info_rounded,
               size: 56,
-              color: _inserted > 0
+              color: _inserted + _updated > 0
                   ? theme.colorScheme.primary
                   : theme.colorScheme.onSurface.withAlpha(150),
             ),
@@ -727,8 +744,9 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
           const SizedBox(height: 12),
           Text(
             _wasCancelled
-                ? 'Đã dừng. Đã thêm $_inserted / $_total từ.'
-                : 'Đã thêm $_inserted từ.',
+                ? 'Đã dừng. Đã thêm $_inserted từ, bổ sung nghĩa $_updated từ.'
+                : 'Đã thêm $_inserted từ'
+                    '${_updated > 0 ? ', bổ sung nghĩa $_updated từ' : ''}.',
             style: theme.textTheme.titleMedium?.copyWith(
               fontFamily: 'Be Vietnam Pro',
               fontWeight: FontWeight.w600,
@@ -816,11 +834,13 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
             TextButton(onPressed: _back, child: const Text('Quay lại sửa')),
             const SizedBox(width: 8),
             FilledButton.icon(
-              onPressed: (_isProcessing || _validCount == 0)
+              onPressed: (_isProcessing || _importCount == 0)
                   ? null
                   : _goImport,
               icon: const Icon(Icons.download_rounded, size: 18),
-              label: Text('Import $_validCount từ'),
+              label: Text(_appendCount > 0
+                  ? 'Import $_validCount từ + $_appendCount nghĩa'
+                  : 'Import $_validCount từ'),
             ),
           ],
         );
@@ -971,14 +991,17 @@ class _PreviewRow extends StatelessWidget {
     // thị đầy đủ ở cột nghĩa.
     final isDuplicate = line.isDuplicate;
     final isMerged = line.isMerged;
+    final isAppend = line.appendMeaning;
     final isError = !line.isValid && !isDuplicate && !isMerged;
     final bgColor = isDuplicate
         ? theme.colorScheme.tertiary.withAlpha(14)
         : isMerged
             ? theme.colorScheme.secondary.withAlpha(14)
-            : isError
-                ? theme.colorScheme.error.withAlpha(15)
-                : Colors.transparent;
+            : isAppend
+                ? theme.colorScheme.primary.withAlpha(10)
+                : isError
+                    ? theme.colorScheme.error.withAlpha(15)
+                    : Colors.transparent;
     final content = Container(
       color: bgColor,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1024,6 +1047,16 @@ class _PreviewRow extends StatelessWidget {
                       color: theme.colorScheme.primary.withAlpha(190),
                     ),
                   ),
+                if (isAppend && line.existingMeaning.isNotEmpty)
+                  Text(
+                    'Cũ: ${line.existingMeaning}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontFamily: 'Be Vietnam Pro',
+                      color: theme.colorScheme.onSurface.withAlpha(140),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -1053,6 +1086,19 @@ class _PreviewRow extends StatelessWidget {
                       : isMerged
                           ? theme.colorScheme.secondary
                           : theme.colorScheme.error,
+                ),
+              ),
+            )
+          else if (isAppend)
+            Expanded(
+              flex: 2,
+              child: Text(
+                'Thêm nghĩa',
+                style: TextStyle(
+                  fontFamily: 'Be Vietnam Pro',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: theme.colorScheme.primary,
                 ),
               ),
             ),
