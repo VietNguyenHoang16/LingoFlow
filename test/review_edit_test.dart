@@ -371,7 +371,10 @@ void main() {
       expect(actions(requests, 'updateVocabularyWordDetails'), isEmpty);
       expect(actions(requests, 'dictionary'), isEmpty);
       expect(find.text('quả táo'), findsOneWidget);
-      expect(find.text('ap'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        'ap',
+      );
       expect(tester.takeException(), isNull);
     });
   });

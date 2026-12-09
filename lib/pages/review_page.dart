@@ -29,6 +29,7 @@ import '../widgets/mastery_badge.dart';
 import '../widgets/word_type_badge.dart';
 import '../widgets/topic_tag_badge.dart';
 import '../widgets/word_meta_badges.dart';
+import '../widgets/inline_word_input.dart';
 
 // Cong khai che do tra loi de callers (ke ca test) dung tham so initialMode.
 export '../widgets/meaning_choice_card.dart' show AnswerInputMode;
@@ -797,7 +798,11 @@ class _ReviewPageState extends State<ReviewPage>
         // Giữ nguyên kết luận đúng/sai như trước, đồng thời lưu dấu từng ký tự
         // để tô chỗ người dùng gõ thiếu / thừa / sai.
         _answerDiff = diffAnswer(
-          typed: _answerController.text,
+          typed: typingAttempt(
+            word: (word['word'] ?? '').toString(),
+            hintLevel: _hintLevel,
+            input: _answerController.text,
+          ),
           expected: (word['word'] ?? '').toString(),
         );
         _isAnswerCorrect = _answerDiff!.isCorrect;
@@ -1008,7 +1013,16 @@ class _ReviewPageState extends State<ReviewPage>
     if (_hintLevel < maxHints) {
       // Tap nut cuop focus lam Safari tat keyboard -> giu lai neu dang mo.
       final hadFocus = _answerFocusNode.hasFocus;
-      setState(() => _hintLevel++);
+      final nextLevel = _hintLevel + 1;
+      setState(() {
+        _answerController.value = applyHintPrefix(
+          word: wordStr,
+          oldHintLevel: _hintLevel,
+          newHintLevel: nextLevel,
+          value: _answerController.value,
+        );
+        _hintLevel = nextLevel;
+      });
       if (hadFocus) _answerFocusNode.requestFocus();
     }
   }
@@ -1119,21 +1133,6 @@ class _ReviewPageState extends State<ReviewPage>
         );
       }
     }
-  }
-
-  String _getMaskedWord(String word, {int hintLevel = 0}) {
-    if (word.length <= 2) return word;
-    final buffer = StringBuffer();
-    for (int i = 0; i < word.length; i++) {
-      if (i == 0 || i == word.length - 1 || word[i] == ' ') {
-        buffer.write(word[i]);
-      } else if (i <= hintLevel) {
-        buffer.write(word[i]);
-      } else {
-        buffer.write(' _ ');
-      }
-    }
-    return buffer.toString().replaceAll('  ', ' ').trim();
   }
 
   @override
@@ -1573,31 +1572,18 @@ class _ReviewPageState extends State<ReviewPage>
             height: 1.3,
           ),
         ),
-        // Vi du chi hien o mat dap an (sau khi tra loi), khong hien o mat hoi de tranh lo hint.
-        // O chu duoc che (hint): chi co y nghia khi nguoi dung phai go tu.
+        // Khung gõ từ nằm ngay trong thẻ đáp án: gõ trực tiếp vào các ô ký tự.
         if (!widget.grammarReview) ...[
           SizedBox(height: compact ? 10 : 16),
-          Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 12 : 16,
-              vertical: compact ? 6 : 10,
-            ),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              _getMaskedWord(currentWord['word'] ?? '', hintLevel: _hintLevel),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: compact ? 15 : 18,
-                letterSpacing: 2,
-                fontWeight: FontWeight.bold,
-                color: theme.colorScheme.onSurface,
-              ),
-            ),
+          InlineWordInput(
+            word: (currentWord['word'] ?? '').toString(),
+            hintLevel: _hintLevel,
+            controller: _answerController,
+            focusNode: _answerFocusNode,
+            fieldKey: _answerFieldKey,
+            compact: compact,
+            onTap: _scrollAnswerIntoView,
+            onSubmitted: (_) => _showAnswerCard(),
           ),
         ],
         if (currentWord['set_name'] != null && !compact) ...[
@@ -1764,7 +1750,11 @@ class _ReviewPageState extends State<ReviewPage>
   /// người dùng gõ thừa hoặc gõ lệch.
   Widget _buildTypedLine(ThemeData theme, bool compact) {
     const prefix = 'You typed: ';
-    final typedText = _answerController.text;
+    final typedText = typingAttempt(
+      word: (_currentWordSafe?['word'] ?? '').toString(),
+      hintLevel: _hintLevel,
+      input: _answerController.text,
+    );
     final baseStyle = TextStyle(
       fontSize: compact ? 11 : 13,
       color: theme.colorScheme.onSurfaceVariant,
@@ -1886,7 +1876,13 @@ class _ReviewPageState extends State<ReviewPage>
             ],
           ),
         ),
-        if (!widget.grammarReview && _answerController.text.trim().isNotEmpty && _isAnswerCorrect != true) ...[
+        if (!widget.grammarReview &&
+            typingAttempt(
+              word: (currentWord['word'] ?? '').toString(),
+              hintLevel: _hintLevel,
+              input: _answerController.text,
+            ).trim().isNotEmpty &&
+            _isAnswerCorrect != true) ...[
           SizedBox(height: compact ? 6 : 10),
           _buildTypedLine(theme, compact),
         ],
@@ -2021,72 +2017,16 @@ class _ReviewPageState extends State<ReviewPage>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Safari iPad: focus ngoai gesture khong mo duoc keyboard. Boc o nhap
-        // trong GestureDetector de tap cham nao cung xin focus DONG BO.
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            if (_showAnswer || _isCompleted) return;
-            if (_pageFocusNode.hasFocus) _pageFocusNode.unfocus();
-            _answerFocusNode.requestFocus();
-            _scrollAnswerIntoView();
-          },
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-        // Text field - chi build lai TextField khi text doi, khong rebuild ca trang
-        ValueListenableBuilder<TextEditingValue>(
-          valueListenable: _answerController,
-          builder: (context, value, _) => TextField(
-            key: _answerFieldKey,
-            controller: _answerController,
-            focusNode: _answerFocusNode,
-            textAlign: TextAlign.center,
-            textInputAction: TextInputAction.done,
-            keyboardType: TextInputType.text,
-            autocorrect: false,
-            enableSuggestions: false,
-            textCapitalization: TextCapitalization.none,
-            autofocus: true,
-            // Safari iPad: keyboard che field neu khong co scrollPadding.
-            scrollPadding: const EdgeInsets.only(bottom: 220),
-            onTap: () => _scrollAnswerIntoView(),
-            style: TextStyle(
-              fontSize: compact ? 16 : 18,
-              fontWeight: FontWeight.bold,
-              color: theme.colorScheme.onSurface,
-              fontFamily: 'Be Vietnam Pro',
-            ),
-            decoration: InputDecoration(
-              hintText: 'Type the English word...',
-              hintStyle: TextStyle(
-                color: theme.colorScheme.onSurfaceVariant.withAlpha(140),
-                fontSize: compact ? 14 : 16,
-              ),
-              suffixIcon: value.text.isNotEmpty
-                  ? IconButton(
-                      icon: Icon(Icons.close_rounded,
-                          color: theme.colorScheme.onSurfaceVariant, size: 18),
-                      onPressed: () {
-                        _answerController.clear();
-                        // Giu keyboard khi xoa chu.
-                        _answerFocusNode.requestFocus();
-                      },
-                    )
-                  : null,
-            ),
-            onSubmitted: (_) => _showAnswerCard(),
-          ),
-        ),
-        // Safari iPad: khong tu mo keyboard neu focus ngoai gesture.
-        // Nhan vao dong nay (trong gesture) thi keyboard len chac chan.
+        // Safari iPad: focus ngoai gesture khong mo duoc keyboard. Nhan vao
+        // dong nay (trong gesture) thi keyboard len chac chan.
         if (!_showAnswer && !_inputFocused)
           Padding(
-            padding: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.only(bottom: 4),
             child: GestureDetector(
               onTap: () {
                 if (_pageFocusNode.hasFocus) _pageFocusNode.unfocus();
                 _answerFocusNode.requestFocus();
+                _scrollAnswerIntoView();
               },
               child: Text(
                 'Chạm vào đây để hiện bàn phím',
@@ -2098,10 +2038,6 @@ class _ReviewPageState extends State<ReviewPage>
               ),
             ),
           ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
         // Hint + Check buttons row
         Row(
           children: [

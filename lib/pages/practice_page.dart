@@ -22,6 +22,7 @@ import '../widgets/meaning_choice_card.dart';
 import '../widgets/topic_tag_badge.dart';
 import '../widgets/word_type_badge.dart';
 import '../widgets/word_meta_badges.dart';
+import '../widgets/inline_word_input.dart';
 
 // Cong khai che do tra loi de callers (ke ca test) dung tham so initialMode.
 export '../widgets/meaning_choice_card.dart' show AnswerInputMode;
@@ -362,8 +363,11 @@ class _PracticePageState extends State<PracticePage> {
     // Chế độ chọn nghĩa: không có ô gõ để Check (Enter không làm gì).
     if (_inputMode == AnswerInputMode.choice) return;
     final word = _words[_currentIndex];
-    final correct = word['word'];
-    final isCorrect = _spellController.text.trim().toLowerCase() == correct.toLowerCase();
+    final isCorrect = isTypingAnswerCorrect(
+      word: (word['word'] ?? '').toString(),
+      hintLevel: _hintLevel,
+      input: _spellController.text,
+    );
     _revealAnswer(isCorrect: isCorrect);
   }
 
@@ -491,11 +495,20 @@ class _PracticePageState extends State<PracticePage> {
     if (_showResult || _words.isEmpty || _currentIndex >= _words.length) {
       return;
     }
-    final word = _words[_currentIndex]['word'] ?? '';
-    final wordStr = word.toString();
+    final wordStr = (_words[_currentIndex]['word'] ?? '').toString();
     final maxHints = (wordStr.length - 2).clamp(0, wordStr.length);
     if (_hintLevel < maxHints) {
-      setState(() => _hintLevel++);
+      final nextLevel = _hintLevel + 1;
+      setState(() {
+        _spellController.value = applyHintPrefix(
+          word: wordStr,
+          oldHintLevel: _hintLevel,
+          newHintLevel: nextLevel,
+          value: _spellController.value,
+        );
+        _hintLevel = nextLevel;
+      });
+      _focusSpellInputIfNeeded();
     }
   }
 
@@ -619,21 +632,6 @@ class _PracticePageState extends State<PracticePage> {
         );
       }
     }
-  }
-
-  String _getMaskedWord(String word, {int hintLevel = 0}) {
-    if (word.length <= 2) return word;
-    final buffer = StringBuffer();
-    for (int i = 0; i < word.length; i++) {
-      if (i == 0 || i == word.length - 1 || word[i] == ' ') {
-        buffer.write(word[i]);
-      } else if (i <= hintLevel) {
-        buffer.write(word[i]);
-      } else {
-        buffer.write(' _ ');
-      }
-    }
-    return buffer.toString().replaceAll('  ', ' ').trim();
   }
 
   @override
@@ -880,16 +878,22 @@ class _PracticePageState extends State<PracticePage> {
                   final sectionGap = compact ? 14.0 : 20.0;
                   final cardPadding = compact ? 18.0 : 24.0;
                   final titleFont = compact ? 21.0 : 24.0;
-                  final maskedFont = compact ? 26.0 : 32.0;
                   // Chế độ chọn nghĩa: đúng/sai lấy từ lần chọn gần nhất
                   // (ô gõ không có nội dung), dòng "Bạn gõ" được ẩn.
-                  final isCorrectAnswer = _inputMode == AnswerInputMode.choice
-                      ? (_lastIsCorrect == true)
-                      : _spellController.text.trim().toLowerCase() ==
-                          currentWord['word'].toString().toLowerCase();
                   final typedAnswer = _inputMode == AnswerInputMode.choice
                       ? ''
-                      : _spellController.text.trim();
+                      : typingAttempt(
+                          word: currentWord['word'].toString(),
+                          hintLevel: _hintLevel,
+                          input: _spellController.text,
+                        ).trim();
+                  final isCorrectAnswer = _inputMode == AnswerInputMode.choice
+                      ? (_lastIsCorrect == true)
+                      : isTypingAnswerCorrect(
+                          word: currentWord['word'].toString(),
+                          hintLevel: _hintLevel,
+                          input: _spellController.text,
+                        );
 
                   if (_showResult) {
                     return _buildResultView(
@@ -995,54 +999,33 @@ class _PracticePageState extends State<PracticePage> {
                           ),
                         ),
                         SizedBox(height: _showResult && compact ? 8 : sectionGap),
-                        // Giữ ô nhập trong cây (Offstage) khi hiện kết quả: bàn
-                        // phím không đóng/mở lại giữa các câu -> bấm tick lần nữa
-                        // là sang câu tiếp, hết cảm giác khựng vì IME.
                         if (!_showResult &&
                             _inputMode == AnswerInputMode.typing)
-                        Offstage(
-                          offstage: _showResult,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                        Text(
-                          'Gõ từ tiếng Anh:',
-                          style: TextStyle(
-                            fontSize: compact ? 15 : 16,
-                            fontWeight: FontWeight.w600,
-                            color: theme.colorScheme.onSurface,
-                          ),
-                        ),
-                        SizedBox(height: compact ? 10 : 14),
-                        Container(
-                          padding: EdgeInsets.all(compact ? 18 : 24),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Center(
-                            child: Text(
-                              _getMaskedWord(currentWord['word'], hintLevel: _hintLevel),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: maskedFont,
-                                letterSpacing: 2,
-                                fontWeight: FontWeight.bold,
-                                color: theme.colorScheme.primary,
+                              Text(
+                                'Gõ từ tiếng Anh:',
+                                style: TextStyle(
+                                  fontSize: compact ? 15 : 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: theme.colorScheme.onSurface,
+                                ),
                               ),
-                            ),
-                          ),
-                        ),
-                        // Hint button
-                        const SizedBox(height: 6),
-                        _buildPracticeHintButton(currentWord),
-                        const SizedBox(height: 8),
-                          _spellField(compact),
+                              SizedBox(height: compact ? 10 : 14),
+                              InlineWordInput(
+                                word: currentWord['word'].toString(),
+                                hintLevel: _hintLevel,
+                                controller: _spellController,
+                                focusNode: _spellFocusNode,
+                                fieldKey: _spellFieldKey,
+                                compact: compact,
+                                onSubmitted: (_) => _checkSpell(),
+                              ),
+                              const SizedBox(height: 8),
+                              _buildPracticeHintButton(currentWord),
                             ],
                           ),
-                        ),
                         // Ket qua: dung/sai + dap an + phat am + vi du + SRS.
                         if (_showResult && keyboardOpen)
                           Padding(
@@ -1263,36 +1246,6 @@ class _PracticePageState extends State<PracticePage> {
     );
   }
 
-  /// Ô nhập dùng chung cho màn nhập và màn đáp án (GlobalKey giữ focus/IME).
-  Widget _spellField(bool compact) {
-    final theme = Theme.of(context);
-    return TextField(
-      key: _spellFieldKey,
-      controller: _spellController,
-      focusNode: _spellFocusNode,
-      decoration: InputDecoration(
-        hintText: 'Nhập từ bạn nhớ được...',
-        isDense: true,
-        contentPadding:
-            EdgeInsets.symmetric(horizontal: 14, vertical: compact ? 12 : 14),
-        filled: true,
-        fillColor: theme.colorScheme.surfaceContainerLowest,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: theme.colorScheme.outlineVariant),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: theme.colorScheme.primary, width: 2),
-        ),
-      ),
-      textInputAction: TextInputAction.done,
-      // Giữ bàn phím mở sau khi bấm ✓ (mặc định Flutter unfocus -> đóng/mở lại).
-      onEditingComplete: () {},
-      onSubmitted: _showResult ? (_) => _nextQuestion() : (_) => _checkSpell(),
-    );
-  }
-
   /// Màn đáp án: khung đáp án chiếm trọn chiều cao còn lại, nút Tiếp luôn ở đáy.
   Widget _buildResultView({
     required ThemeData theme,
@@ -1317,7 +1270,17 @@ class _PracticePageState extends State<PracticePage> {
       child: Column(
         children: [
           // Giữ ô nhập trong cây nhưng ẩn: bàn phím không đóng giữa các câu.
-          Offstage(offstage: true, child: _spellField(compact)),
+          Offstage(
+            offstage: true,
+            child: InlineWordInput(
+              word: currentWord['word'].toString(),
+              hintLevel: _hintLevel,
+              controller: _spellController,
+              focusNode: _spellFocusNode,
+              fieldKey: _spellFieldKey,
+              compact: compact,
+            ),
+          ),
           Expanded(
             child: _buildAnswerPanel(
               theme: theme,
