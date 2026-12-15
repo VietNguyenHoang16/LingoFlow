@@ -101,10 +101,7 @@ void main() {
       await openDelete(tester);
       await tester.tap(find.text('Hủy'));
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller?.text,
-        'ap',
-      );
+      expect(find.text('ap'), findsOneWidget);
       expect(
         requests.where((r) => r['action'] == 'deleteVocabularyWord'),
         isEmpty,
@@ -139,10 +136,7 @@ void main() {
       await tester.tap(find.text('Xóa'));
       await tester.pumpAndSettle();
       expect(find.text('quả táo'), findsOneWidget);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller?.text,
-        'ap',
-      );
+      expect(find.text('ap'), findsOneWidget);
       expect(find.textContaining('Không thể xóa'), findsOneWidget);
       expect(find.text('Review Complete!'), findsNothing);
       await openDelete(tester);
