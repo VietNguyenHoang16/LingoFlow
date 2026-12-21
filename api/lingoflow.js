@@ -10,6 +10,11 @@ const {
   templateExample,
   testAiProvider,
 } = require('./_lib/xai');
+const {
+  shouldSyncObsidian,
+  syncObsidianForUserSafe,
+  syncObsidianVocab,
+} = require('./_lib/obsidianSync');
 
 // Phai tra JSON truoc khi Windows/Vercel cat socket im (loi client:
 // "Software caused connection abort"). Het budget -> tu con lai retryable.
@@ -1782,6 +1787,9 @@ async function handleAction(action, data) {
       return report;
     }
 
+    case 'syncObsidianVocab':
+      return syncObsidianVocab({ query, userId: data.userId });
+
     default:
       throw new Error('Unknown action: ' + action);
   }
@@ -1825,6 +1833,9 @@ module.exports = async function handler(req, res) {
     }
 
     const result = await handleAction(payload.action, data);
+    if (shouldSyncObsidian(payload.action, result)) {
+      await syncObsidianForUserSafe({ query, userId: data.userId });
+    }
     res.status(200).json({ data: result });
   } catch (error) {
     console.error(error);
