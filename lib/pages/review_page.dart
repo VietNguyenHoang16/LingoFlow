@@ -125,6 +125,8 @@ class _ReviewPageState extends State<ReviewPage>
   /// Bấm "Không biết" ở chế độ chọn nghĩa: lật thẻ ngay, lượt này tính Hard.
   bool _dontKnow = false;
   int _hintLevel = 0;
+  Timer? _hintRepeatTimer;
+  bool _hintAutoRepeated = false;
   bool _isCompleted = false;
 
   int _totalReviewed = 0;
@@ -211,6 +213,7 @@ class _ReviewPageState extends State<ReviewPage>
 
   @override
   void dispose() {
+    _stopHintHold();
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     _answerFocusNode.removeListener(_handleAnswerFocusChange);
     _answerController.dispose();
@@ -707,6 +710,7 @@ class _ReviewPageState extends State<ReviewPage>
     _answerController.clear();
     _flipController.reset();
     _calculatedIntervals = {};
+    _stopHintHold();
     _hintLevel = 0;
   }
 
@@ -998,19 +1002,63 @@ class _ReviewPageState extends State<ReviewPage>
     return true;
   }
 
-  void _tapHint() {
-    if (_showAnswer || _wordOptionsOpen) return;
-    // Chon nghia: tu hien ro san, khong can goi y.
-    if (_inputMode == AnswerInputMode.choice) return;
+  bool _canHint() {
+    if (_showAnswer || _wordOptionsOpen) return false;
+    if (_inputMode == AnswerInputMode.choice) return false;
     final wordStr = (_currentWordSafe?['word'] ?? '').toString();
-    if (wordStr.isEmpty) return;
+    if (wordStr.isEmpty) return false;
     final maxHints = (wordStr.length - 2).clamp(0, wordStr.length);
-    if (_hintLevel < maxHints) {
-      // Tap nut cuop focus lam Safari tat keyboard -> giu lai neu dang mo.
-      final hadFocus = _answerFocusNode.hasFocus;
-      setState(() => _hintLevel++);
-      if (hadFocus) _answerFocusNode.requestFocus();
+    return _hintLevel < maxHints;
+  }
+
+  void _tapHint() {
+    if (!_canHint()) {
+      _stopHintHold();
+      return;
     }
+    // Tap nut cuop focus lam Safari tat keyboard -> giu lai neu dang mo.
+    final hadFocus = _answerFocusNode.hasFocus;
+    setState(() => _hintLevel++);
+    if (!_canHint()) _stopHintHold();
+    if (hadFocus) _answerFocusNode.requestFocus();
+  }
+
+  void _startHintHold() {
+    _stopHintHold();
+    _hintAutoRepeated = false;
+    if (!_canHint()) return;
+    _hintRepeatTimer = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted || !_canHint()) {
+        _stopHintHold();
+        return;
+      }
+      _hintAutoRepeated = true;
+      _tapHint();
+      if (!_canHint()) return;
+      _hintRepeatTimer = Timer.periodic(
+        const Duration(milliseconds: 500),
+        (_) {
+          if (!mounted || !_canHint()) {
+            _stopHintHold();
+            return;
+          }
+          _tapHint();
+        },
+      );
+    });
+  }
+
+  void _stopHintHold() {
+    _hintRepeatTimer?.cancel();
+    _hintRepeatTimer = null;
+  }
+
+  void _onHintPressed() {
+    if (_hintAutoRepeated) {
+      _hintAutoRepeated = false;
+      return;
+    }
+    _tapHint();
   }
 
   Future<void> _quickEditMeaning() async {
@@ -2110,8 +2158,12 @@ class _ReviewPageState extends State<ReviewPage>
               Expanded(
                 child: SizedBox(
                   height: compact ? 48 : 54,
-                  child: OutlinedButton.icon(
-                    onPressed: (_hintLevel < maxHints) ? _tapHint : null,
+                  child: Listener(
+                    onPointerDown: (_) => _startHintHold(),
+                    onPointerUp: (_) => _stopHintHold(),
+                    onPointerCancel: (_) => _stopHintHold(),
+                    child: OutlinedButton.icon(
+                      onPressed: (_hintLevel < maxHints) ? _onHintPressed : null,
                     icon: Icon(
                       _hintLevel < maxHints
                           ? Icons.lightbulb
@@ -2148,6 +2200,7 @@ class _ReviewPageState extends State<ReviewPage>
                       elevation: 0,
                     ),
                   ),
+                ),
                 ),
               ),
             if (_dueWords.isNotEmpty) const SizedBox(width: 10),

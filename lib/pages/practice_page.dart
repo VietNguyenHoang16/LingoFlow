@@ -86,6 +86,8 @@ class _PracticePageState extends State<PracticePage> {
   final GlobalKey _spellFieldKey = GlobalKey();
   final TtsSettingsService _ttsSettings = TtsSettingsService();
   int _hintLevel = 0;
+  Timer? _hintRepeatTimer;
+  bool _hintAutoRepeated = false;
 
   /// Che do tra loi duoc chon truoc khi vao, khong doi duoc trong session.
   late AnswerInputMode _inputMode;
@@ -200,6 +202,7 @@ class _PracticePageState extends State<PracticePage> {
       _lastIsCorrect = null;
       _spellController.clear();
       _questionStartTime = DateTime.now();
+      _stopHintHold();
       _hintLevel = 0;
 
       if (_words.isEmpty) return;
@@ -487,16 +490,60 @@ class _PracticePageState extends State<PracticePage> {
     }
   }
 
-  void _tapHint() {
+  bool _canHint() {
     if (_showResult || _words.isEmpty || _currentIndex >= _words.length) {
+      return false;
+    }
+    final wordStr = (_words[_currentIndex]['word'] ?? '').toString();
+    final maxHints = (wordStr.length - 2).clamp(0, wordStr.length);
+    return _hintLevel < maxHints;
+  }
+
+  void _tapHint() {
+    if (!_canHint()) {
+      _stopHintHold();
       return;
     }
-    final word = _words[_currentIndex]['word'] ?? '';
-    final wordStr = word.toString();
-    final maxHints = (wordStr.length - 2).clamp(0, wordStr.length);
-    if (_hintLevel < maxHints) {
-      setState(() => _hintLevel++);
+    setState(() => _hintLevel++);
+    if (!_canHint()) _stopHintHold();
+  }
+
+  void _startHintHold() {
+    _stopHintHold();
+    _hintAutoRepeated = false;
+    if (!_canHint()) return;
+    _hintRepeatTimer = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted || !_canHint()) {
+        _stopHintHold();
+        return;
+      }
+      _hintAutoRepeated = true;
+      _tapHint();
+      if (!_canHint()) return;
+      _hintRepeatTimer = Timer.periodic(
+        const Duration(milliseconds: 500),
+        (_) {
+          if (!mounted || !_canHint()) {
+            _stopHintHold();
+            return;
+          }
+          _tapHint();
+        },
+      );
+    });
+  }
+
+  void _stopHintHold() {
+    _hintRepeatTimer?.cancel();
+    _hintRepeatTimer = null;
+  }
+
+  void _onHintPressed() {
+    if (_hintAutoRepeated) {
+      _hintAutoRepeated = false;
+      return;
     }
+    _tapHint();
   }
 
   Future<void> _quickEditMeaning() async {
@@ -638,6 +685,7 @@ class _PracticePageState extends State<PracticePage> {
 
   @override
   void dispose() {
+    _stopHintHold();
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     _spellController.dispose();
     _spellFocusNode.dispose();
@@ -1529,8 +1577,12 @@ class _PracticePageState extends State<PracticePage> {
 
     return Row(
       children: [
-        OutlinedButton.icon(
-          onPressed: canHint ? _tapHint : null,
+        Listener(
+          onPointerDown: (_) => _startHintHold(),
+          onPointerUp: (_) => _stopHintHold(),
+          onPointerCancel: (_) => _stopHintHold(),
+          child: OutlinedButton.icon(
+            onPressed: canHint ? _onHintPressed : null,
           icon: Icon(
             canHint ? Icons.lightbulb : Icons.lightbulb_outline,
             size: 16,
@@ -1559,6 +1611,7 @@ class _PracticePageState extends State<PracticePage> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             elevation: 0,
           ),
+        ),
         ),
       ],
     );
