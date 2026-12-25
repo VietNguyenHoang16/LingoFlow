@@ -16,8 +16,12 @@ Link tải nhanh:
 ## Thông tin bản phát hành
 
 - Kích thước: `21,365,642 bytes` (20.38 MB)
-- SHA256: `1048703157C4D9EE331F4704CB01872EE36F50A33D2AC3740794929078CD32CC`
-- Ngày build: `21/12/2026` — bản mới nhất:
+- SHA256: `97CBBE0E161D1AAA785C84245830DF435F093737A6B2A64916C078664D738D54`
+- Ngày build: `25/12/2026` — bản mới nhất:
+  - **Sửa lỗi ổn định & bảo mật** — gửi `nextReviewDate` theo chuẩn UTC (tránh lệch +7h),
+    tự chuyển về màn đăng nhập khi phiên hết hạn (HTTP 401), chạm màn intro bỏ qua ngay
+    không chờ hết 2.2s, kiểm tra `token` khi giữ phiên đăng nhập, dọn dẹp file thừa và
+    sửa `GoogleVoiceService` dùng `/api/tts` tương đối trên web.
   - **Nhấn giữ nút Gợi ý/Hint để tự động hiện từng chữ** — ở màn **Ôn tập** và
     **Luyện tập** (chế độ Gõ từ), giữ nút **Hint / Gợi ý** sẽ tự động mở lần lượt
     từng chữ ở tốc độ vừa phải (chờ 400ms rồi hiện mỗi 500ms); thả tay là dừng.
