@@ -27,11 +27,13 @@ class AuthService {
     final prefs = await SharedPreferences.getInstance();
     final phone = prefs.getString(_phoneKey);
     final userId = prefs.getInt(_userIdKey);
+    final token = prefs.getString(_tokenKey);
 
     if (phone != null && userId != null) {
       return {
         'phone': phone,
         'userId': userId,
+        'token': token,
       };
     }
     return null;
@@ -46,6 +48,10 @@ class AuthService {
 
   Future<bool> isLoggedIn() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.containsKey(_phoneKey) && prefs.containsKey(_userIdKey);
+    final token = prefs.getString(_tokenKey);
+    return prefs.containsKey(_phoneKey) &&
+        prefs.containsKey(_userIdKey) &&
+        token != null &&
+        token.isNotEmpty;
   }
 }

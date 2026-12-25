@@ -124,8 +124,16 @@ void main() {
 
       expect(ok, isTrue);
       expect(bridge.playCalls, 1);
+      expect(bridge.lastUri!.hasScheme, isFalse);
       expect(bridge.lastUri!.path, '/api/tts');
       expect(bridge.lastUri!.queryParameters['q'], 'hello');
+    });
+
+    test('native dung full origin mac dinh', () {
+      final uri = GoogleVoiceService.buildAudioUri('hello', isWebOverride: false);
+      expect(uri.scheme, 'https');
+      expect(uri.path, '/api/tts');
+      expect(uri.queryParameters['q'], 'hello');
     });
 
     test('bi chan autoplay -> tra false de lop tren fallback giong he thong',

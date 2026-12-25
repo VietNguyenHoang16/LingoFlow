@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -30,6 +31,7 @@ class _IntroPageState extends State<IntroPage> with TickerProviderStateMixin {
     duration: const Duration(milliseconds: 3600),
   );
 
+  Timer? _introTimer;
   Map<String, dynamic>? _session;
   bool _sessionReady = false;
   bool _introDone = false;
@@ -48,13 +50,18 @@ class _IntroPageState extends State<IntroPage> with TickerProviderStateMixin {
   }
 
   Future<void> _run() async {
-    final sessionFuture = AuthService().getSession();
-    await Future.delayed(_introDuration);
-    if (!mounted) return;
-    _introDone = true;
-    _session = await sessionFuture.catchError((_) => null);
-    _sessionReady = true;
-    _maybeLeave();
+    final sessionFuture = AuthService().getSession().catchError((_) => null);
+    sessionFuture.then((session) {
+      if (!mounted) return;
+      _session = session;
+      _sessionReady = true;
+      _maybeLeave();
+    });
+    _introTimer = Timer(_introDuration, () {
+      if (!mounted) return;
+      _introDone = true;
+      _maybeLeave();
+    });
   }
 
   void _skip() {
@@ -67,7 +74,8 @@ class _IntroPageState extends State<IntroPage> with TickerProviderStateMixin {
     if (!mounted || _leaving || !_introDone || !_sessionReady) return;
     _leaving = true;
     final userId = _session?['userId'] as int?;
-    final target = userId != null
+    final token = _session?['token'] as String?;
+    final target = userId != null && token != null && token.isNotEmpty
         ? DashboardPage(userId: userId)
         : const LoginPage();
     Navigator.of(context).pushReplacement(_fadeRoute(target));
@@ -92,6 +100,7 @@ class _IntroPageState extends State<IntroPage> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _introTimer?.cancel();
     _entrance.dispose();
     _loop.dispose();
     super.dispose();

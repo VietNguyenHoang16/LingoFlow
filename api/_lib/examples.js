@@ -1,9 +1,4 @@
-const { Pool } = require('pg');
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
-});
+const { pool, query } = require('./db');
 
 let schemaReady;
 
@@ -62,11 +57,6 @@ function parseWordId(value) {
     throw new ApiError(422, 'VALIDATION_ERROR', 'wordId must be a positive integer.');
   }
   return id;
-}
-
-async function query(sql, params = []) {
-  const result = await pool.query(sql, params);
-  return result.rows;
 }
 
 async function ensureExampleSchema() {

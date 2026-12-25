@@ -94,7 +94,6 @@ class SrsService {
       // Mơ hồ: nhận diện được nhưng chưa gợi nhớ → ôn sớm hơn Good.
       newStreak = 0;
       newLapseCount = lapseCount + 1; // Tăng lapse count cho leech tracking
-      // Giảm ease factor
       newEaseFactor = max(1.3, easeFactor - 0.2);
     } else {
       // Trả lời đúng (Hard, Good, Easy)
@@ -109,43 +108,6 @@ class SrsService {
         // Hard trên từ đã ôn lâu (>=14d) hoặc đang yếu (đã có lapse):
         // tính 1 lapse để Hard liên tục vẫn rơi vào Leech (trần 4 ngày).
         newLapseCount = lapseCount + 1;
-      }
-
-      if (currentInterval == 0) {
-        // Lần đầu ôn: Phân hóa rõ rệt hơn
-        if (quality == qualityEasy) {
-          newInterval = 4;
-        } else if (quality == qualityGood) {
-          newInterval = 2;
-        } else {
-          newInterval = 1;
-        }
-      } else if (currentInterval == 1) {
-        // Lần 2: Phân hóa theo quality
-        if (quality == qualityEasy) {
-          newInterval = 6;
-        } else if (quality == qualityGood) {
-          newInterval = 3;
-        } else {
-          newInterval = 2;
-        }
-      } else {
-        // Lần 3+
-        if (quality == qualityHard) {
-          // Hard: GIẢM 50% interval (không nhân easeFactor) + trần 14 ngày
-          // để từ đã ôn lâu mà còn khó không bị hẹn quá xa.
-          newInterval = max(1, (currentInterval * hardMultiplier).round());
-          newInterval = min(newInterval, hardMaxInterval);
-        } else {
-          // Good/Easy: interval * easeFactor (tăng bình thường)
-          newInterval = (currentInterval * easeFactor).round();
-        }
-      }
-
-      // Điều chỉnh interval thêm dựa trên chất lượng trả lời
-      if (quality == qualityEasy) {
-        // Easy: cộng thêm 30% khoảng cách
-        newInterval = (newInterval * 1.3).round();
       }
 
       // Cập nhật ease factor theo công thức SM-2. Hard chỉ chịu mức phạt gốc
@@ -262,7 +224,6 @@ class SrsService {
   /// Kiểm tra xem từ có cần ôn hôm nay không
   bool isDueForReview(DateTime? nextReviewDate) {
     if (nextReviewDate == null) return true;
-    return DateTime.now().isAfter(nextReviewDate) ||
-        DateTime.now().difference(nextReviewDate).abs().inHours < 1;
+    return !DateTime.now().isBefore(nextReviewDate);
   }
 }

@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'database_service_web.dart';
+import 'database_service.dart';
 import 'dictionary_service.dart';
 
 class WordTypeClassifier {

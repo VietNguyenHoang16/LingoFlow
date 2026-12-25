@@ -1,15 +1,40 @@
-const { Pool } = require('pg');
 const crypto = require('crypto');
+const { pool, query } = require('./_lib/db');
+const { ApiError } = require('./_lib/examples');
 const {
   createAiChain,
   exampleErrorMessage,
   generateExample,
   generateMnemonic,
   normalizeExampleStyle,
+  normalizeSentenceKey,
   sanitizeAiConfigs,
   templateExample,
   testAiProvider,
 } = require('./_lib/xai');
+
+// Template cu bi loai khoi bank nen cau nao khop deu la cau can sua.
+const LEGACY_CLICHES = [
+  'the {w} was easy to recognize.',
+  'i try to {w} every day.',
+  'i need to {w} before dinner.',
+  'the weather is {w} today.',
+  'she answered {w} during the meeting.',
+  'the keys are {w} the book.',
+  'i stayed home {w} it was raining.',
+  '{w} is waiting outside.',
+  '"{w}!" she shouted.',
+  'we use "{w}" in everyday conversation.',
+  'this sentence uses "{w}" correctly.',
+  'i learned the expression "{w}" today.',
+];
+
+// Moc 00:00 hom nay theo gio Viet Nam, khong phu thuoc timezone cua Postgres.
+const VN_TODAY_SQL = "(vw.last_reviewed_at AT TIME ZONE current_setting('TIMEZONE')) AT TIME ZONE 'Asia/Ho_Chi_Minh' >= date_trunc('day', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')";
+
+function httpError(status, code, message) {
+  return new ApiError(status, code, message);
+}
 const {
   shouldSyncObsidian,
   syncObsidianForUserSafe,
@@ -83,11 +108,6 @@ async function generateExampleOrFallback(input, options) {
     return templateExample(input);
   }
 }
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
-});
 
 let schemaReady;
 
@@ -195,14 +215,9 @@ function mapWordRow(row) {
   };
 }
 
-async function query(sql, params = []) {
-  const result = await pool.query(sql, params);
-  return result.rows;
-}
-
 async function addColumnIfNotExists(table, column, type) {
   const rows = await query(
-    "SELECT column_name FROM information_schema.columns WHERE table_name = $1 AND column_name = $2",
+    'SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2',
     [table, column],
   );
   if (rows.length === 0) {
@@ -212,7 +227,7 @@ async function addColumnIfNotExists(table, column, type) {
 
 async function dropColumnIfExists(table, column) {
   const rows = await query(
-    "SELECT column_name FROM information_schema.columns WHERE table_name = $1 AND column_name = $2",
+    'SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2',
     [table, column],
   );
   if (rows.length > 0) {
@@ -540,7 +555,7 @@ async function handleAction(action, data) {
 
     // Chi con 1 list/user: khong cho xoa de tranh mat toan bo tu.
     case 'deleteList':
-      throw new Error('Chi co mot danh sach duy nhat nen khong the xoa.');
+      throw httpError(400, 'BAD_REQUEST', 'Chi co mot danh sach duy nhat nen khong the xoa.');
 
     // ---- Categories (aggregated stats) ----
     case 'getCategoryStats': {
@@ -614,7 +629,7 @@ async function handleAction(action, data) {
                 COUNT(*) FILTER (WHERE vw.mastery_level = 3
                                       AND COALESCE(vw.word_type, '') NOT LIKE '%grammar%') AS total_mastered,
                 COUNT(*) FILTER (WHERE COALESCE(vw.word_type, '') NOT LIKE '%grammar%') AS total_words,
-                COUNT(*) FILTER (WHERE vw.last_reviewed_at IS NOT NULL AND vw.last_reviewed_at >= CURRENT_DATE
+                COUNT(*) FILTER (WHERE vw.last_reviewed_at IS NOT NULL AND ${VN_TODAY_SQL}
                                       AND COALESCE(vw.word_type, '') NOT LIKE '%grammar%') AS reviewed_today,
                 COUNT(*) FILTER (WHERE (vw.next_review_date IS NULL OR vw.next_review_date <= $2)
                                       AND COALESCE(vw.word_type, '') LIKE '%grammar%') AS grammar_due,
@@ -655,15 +670,19 @@ async function handleAction(action, data) {
     case 'addVocabularyWord': {
       // Mot list duy nhat cho moi user: bo hoan toan listId/category tu client.
       const listId = await ensureCanonicalList(data.userId);
+      const cleanWord = String(data.word || '').trim();
+      if (!cleanWord) {
+        throw httpError(422, 'VALIDATION_ERROR', 'Tu khong duoc de trong');
+      }
       // Chan trung tren toan bo tu cua user (truoc day chi chan trong 1 list).
       const userCheck = await query(
         `SELECT 1 FROM vocabulary_words vw
          JOIN vocabulary_lists vl ON vw.list_id = vl.id
          WHERE vl.user_id = $1 AND LOWER(vw.word) = LOWER($2) LIMIT 1`,
-        [data.userId, data.word],
+        [data.userId, cleanWord],
       );
       if (userCheck.length > 0) {
-        throw new Error('Tu nay da ton tai');
+        throw httpError(409, 'CONFLICT', 'Tu nay da ton tai');
       }
       const wordType = (data.wordType || '').trim() || data.category || '';
       const topicTag = String(data.topicTag || '').trim().slice(0, 100);
@@ -677,7 +696,7 @@ async function handleAction(action, data) {
       if (wordLevel == null && commonness == null) {
         try {
           const [classified] = await chain.classifyWords(
-            { words: [{ word: String(data.word || '').trim(), meaning: data.meaning || '' }] },
+            { words: [{ word: cleanWord, meaning: data.meaning || '' }] },
             { timeoutMs: BULK_CLASSIFY_TIMEOUT_MS },
           );
           if (classified) {
@@ -690,21 +709,21 @@ async function handleAction(action, data) {
       }
       // Sinh vi du truoc khi insert: AI loi -> dung mau tinh, tu van duoc luu.
       const example = await generateExampleOrFallback(
-        { word: data.word, meaning: data.meaning || '', wordType, topicTag, style },
+        { word: cleanWord, meaning: data.meaning || '', wordType, topicTag, style },
         { timeoutMs: 10000, chain },
       );
       const rows = await query(
         `INSERT INTO vocabulary_words (list_id, word, pronunciation, meaning, full_details, word_type, topic_tag, common_synonyms, example_sentence, example_translation, example_target, collocations, word_level, commonness)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          RETURNING id`,
-        [listId, data.word, data.pronunciation || '', data.meaning || '', data.fullDetails || '', wordType, topicTag, (data.commonSynonyms || '').trim(), example.sentence, example.translation, example.target, collocations, wordLevel, commonness],
+        [listId, cleanWord, data.pronunciation || '', data.meaning || '', data.fullDetails || '', wordType, topicTag, (data.commonSynonyms || '').trim(), example.sentence, example.translation, example.target, collocations, wordLevel, commonness],
       );
       return asInt(rows[0].id);
     }
 
     case 'generateWordExample': {
       const wordId = asInt(data.wordId);
-      if (!wordId) throw new Error('Thieu wordId');
+      if (!wordId) throw httpError(422, 'VALIDATION_ERROR', 'Thieu wordId');
       const rows = await query(
         `SELECT vw.word, vw.meaning, vw.word_type, vw.topic_tag, vw.collocations
          FROM vocabulary_words vw
@@ -713,7 +732,7 @@ async function handleAction(action, data) {
          LIMIT 1`,
         [wordId, data.userId],
       );
-      if (rows.length === 0) throw new Error('Khong tim thay tu nay');
+      if (rows.length === 0) throw httpError(404, 'NOT_FOUND', 'Khong tim thay tu nay');
       const row = rows[0];
       return generateExample(
         {
@@ -729,14 +748,14 @@ async function handleAction(action, data) {
 
     case 'updateWordExample': {
       const wordId = asInt(data.wordId);
-      if (!wordId) throw new Error('Thieu wordId');
+      if (!wordId) throw httpError(422, 'VALIDATION_ERROR', 'Thieu wordId');
       const sentence = String(data.sentence || '').trim();
       const translation = String(data.translation || '').trim();
       const target = String(data.target || '').trim();
       if (sentence.length > 1000 || translation.length > 1000 || target.length > 255) {
-        throw new Error('Vi du qua dai');
+        throw httpError(422, 'VALIDATION_ERROR', 'Vi du qua dai');
       }
-      if (sentence && !translation) throw new Error('Thieu ban dich');
+      if (sentence && !translation) throw httpError(422, 'VALIDATION_ERROR', 'Thieu ban dich');
       const rows = await query(
         `UPDATE vocabulary_words
          SET example_sentence = $1, example_translation = $2, example_target = $3
@@ -745,13 +764,13 @@ async function handleAction(action, data) {
          RETURNING id`,
         [sentence || null, translation || null, target || null, wordId, data.userId],
       );
-      if (rows.length === 0) throw new Error('Khong tim thay tu nay');
+      if (rows.length === 0) throw httpError(404, 'NOT_FOUND', 'Khong tim thay tu nay');
       return { sentence, translation, target };
     }
 
     case 'generateWordMnemonic': {
       const wordId = asInt(data.wordId);
-      if (!wordId) throw new Error('Thiếu wordId');
+      if (!wordId) throw httpError(422, 'VALIDATION_ERROR', 'Thiếu wordId');
       const rows = await query(
         `SELECT vw.word, vw.pronunciation, vw.meaning, vw.word_type
          FROM vocabulary_words vw
@@ -760,7 +779,7 @@ async function handleAction(action, data) {
          LIMIT 1`,
         [wordId, data.userId],
       );
-      if (rows.length === 0) throw new Error('Không tìm thấy từ này');
+      if (rows.length === 0) throw httpError(404, 'NOT_FOUND', 'Không tìm thấy từ này');
       const row = rows[0];
       return generateMnemonic(
         {
@@ -775,10 +794,10 @@ async function handleAction(action, data) {
 
     case 'updateWordMnemonic': {
       const wordId = asInt(data.wordId);
-      if (!wordId) throw new Error('Thiếu wordId');
+      if (!wordId) throw httpError(422, 'VALIDATION_ERROR', 'Thiếu wordId');
       const mnemonic = String(data.mnemonic || '').trim();
       if (mnemonic.length > 1200) {
-        throw new Error('Mẹo nhớ quá dài (tối đa 1200 ký tự)');
+        throw httpError(422, 'VALIDATION_ERROR', 'Mẹo nhớ quá dài (tối đa 1200 ký tự)');
       }
       const rows = await query(
         `UPDATE vocabulary_words
@@ -788,7 +807,7 @@ async function handleAction(action, data) {
          RETURNING id`,
         [mnemonic || null, wordId, data.userId],
       );
-      if (rows.length === 0) throw new Error('Không tìm thấy từ này');
+      if (rows.length === 0) throw httpError(404, 'NOT_FOUND', 'Không tìm thấy từ này');
       return { mnemonic };
     }
 
@@ -973,7 +992,7 @@ async function handleAction(action, data) {
 
       const provided = data.ai ? sanitizeAiConfigs([data.ai]) : [];
       if (provided.length === 0) {
-        throw new Error('Cấu hình AI không hợp lệ (Base URL, API key hoặc model).');
+        throw httpError(422, 'VALIDATION_ERROR', 'Cấu hình AI không hợp lệ (Base URL, API key hoặc model).');
       }
 
       const chain = createAiChain(provided);
@@ -1324,7 +1343,7 @@ async function handleAction(action, data) {
          LIMIT 1`,
         [wordId, data.userId],
       );
-      if (current.length === 0) throw new Error('Khong tim thay tu nay');
+      if (current.length === 0) throw httpError(404, 'NOT_FOUND', 'Khong tim thay tu nay');
 
       const meaning = (data.meaning || '').trim();
       const pronunciation = (data.pronunciation || '').trim();
@@ -1362,6 +1381,19 @@ async function handleAction(action, data) {
 
     case 'updateVocabularyWord': {
       const word = (data.word || '').trim();
+      if (!word) throw httpError(422, 'VALIDATION_ERROR', 'Tu khong duoc de trong');
+      const wordId = asInt(data.wordId);
+      if (!wordId) throw httpError(422, 'VALIDATION_ERROR', 'Thieu wordId');
+      const dupCheck = await query(
+        `SELECT 1 FROM vocabulary_words vw
+         JOIN vocabulary_lists vl ON vw.list_id = vl.id
+         WHERE vl.user_id = $1 AND LOWER(vw.word) = LOWER($2) AND vw.id <> $3
+         LIMIT 1`,
+        [data.userId, word, wordId],
+      );
+      if (dupCheck.length > 0) {
+        throw httpError(409, 'CONFLICT', 'Tu nay da ton tai');
+      }
       const pronunciation = (data.pronunciation || '').trim();
       const meaning = (data.meaning || '').trim();
       const fullDetails = (data.fullDetails || '').trim();
@@ -1372,27 +1404,32 @@ async function handleAction(action, data) {
       const collocations = data.collocations === undefined
         ? null
         : normalizeCollocations(data.collocations);
-      // v9: do thong dung (1-10) + trinh do CEFR. Khong gui key -> giu nguyen
-      // (APK cu khong gui 2 key nay thi khong bi xoa mat gia tri).
+      // v9: do thong dung (1-10) + trinh do CEFR. Cap nhat doc lap tung key:
+      // khong gui key -> giu nguyen gia tri cu trong DB (tranh ghi de NULL).
       const commonness = data.commonness === undefined
         ? undefined
-        : (data.commonness === null ? null : Math.min(Math.max(asInt(data.commonness), 1), 10));
+        : normalizeCommonness(data.commonness);
       const wordLevel = data.wordLevel === undefined
         ? undefined
-        : (String(data.wordLevel || '').trim().toUpperCase() || null);
+        : normalizeCefrLevel(data.wordLevel);
       const example = await generateExampleOrFallback(
         { word, meaning, wordType, topicTag, style: await getUserAiExampleStyle(data.userId) },
         { timeoutMs: 10000, aiConfigs: await getUserAiConfigs(data.userId) },
       );
 
       const values = [word, pronunciation, meaning, fullDetails, wordType, topicTag, commonSynonyms,
-        example.sentence, example.translation, example.target, data.wordId, data.userId,
+        example.sentence, example.translation, example.target, wordId, data.userId,
         collocations];
-      let metaSql = '';
-      if (commonness !== undefined || wordLevel !== undefined) {
-        values.push(commonness ?? null, wordLevel ?? null);
-        metaSql = `, commonness = $${values.length - 1}, word_level = $${values.length}`;
+      const metaClauses = [];
+      if (commonness !== undefined) {
+        values.push(commonness);
+        metaClauses.push(`commonness = $${values.length}`);
       }
+      if (wordLevel !== undefined) {
+        values.push(wordLevel);
+        metaClauses.push(`word_level = $${values.length}`);
+      }
+      const metaSql = metaClauses.length > 0 ? `, ${metaClauses.join(', ')}` : '';
       const rows = await query(
         `UPDATE vocabulary_words SET word = $1, pronunciation = $2, meaning = $3, full_details = $4, word_type = $5, topic_tag = $6,
          common_synonyms = $7, example_sentence = $8, example_translation = $9, example_target = $10,
@@ -1401,17 +1438,15 @@ async function handleAction(action, data) {
          RETURNING id`,
         values,
       );
-      if (rows.length === 0) throw new Error('Khong tim thay tu nay');
+      if (rows.length === 0) throw httpError(404, 'NOT_FOUND', 'Khong tim thay tu nay');
       return example;
     }
 
     // v9: chi cap nhat 2 field phu (do thong dung + trinh do) - dung khi nguoi
     // dung cham chip ngay tren the on tap/luyen tap. Khong dung toi field khac.
     case 'updateWordMeta': {
-      const commonness = (data.commonness === null || data.commonness === undefined)
-        ? null
-        : Math.min(Math.max(asInt(data.commonness), 1), 10);
-      const wordLevel = String(data.wordLevel || '').trim().toUpperCase() || null;
+      const commonness = normalizeCommonness(data.commonness);
+      const wordLevel = normalizeCefrLevel(data.wordLevel);
       await query(
         `UPDATE vocabulary_words SET commonness = $1, word_level = $2
          WHERE id = $3 AND list_id IN (SELECT id FROM vocabulary_lists WHERE user_id = $4)`,
@@ -1530,7 +1565,7 @@ async function handleAction(action, data) {
       const reviewedToday = await query(
         `SELECT COUNT(*) AS count FROM vocabulary_words vw
          JOIN vocabulary_lists vl ON vw.list_id = vl.id
-         WHERE vl.user_id = $1 AND vw.last_reviewed_at IS NOT NULL AND vw.last_reviewed_at >= CURRENT_DATE
+         WHERE vl.user_id = $1 AND vw.last_reviewed_at IS NOT NULL AND ${VN_TODAY_SQL}
                AND COALESCE(vw.word_type, '') NOT LIKE '%grammar%'`,
         [data.userId],
       );
@@ -1684,9 +1719,10 @@ async function handleAction(action, data) {
       const rows = await query(
         `SELECT vw.word, vw.pronunciation, vw.meaning
          FROM vocabulary_words vw
-         WHERE LOWER(vw.word) = LOWER($1)
+         JOIN vocabulary_lists vl ON vw.list_id = vl.id
+         WHERE vl.user_id = $1 AND LOWER(vw.word) = LOWER($2)
          LIMIT 1`,
-        [data.word],
+        [data.userId, data.word],
       );
       if (rows.length === 0) return { found: false };
       return {
@@ -1730,7 +1766,7 @@ async function handleAction(action, data) {
       }
 
       const duplicateGroups = [...groups.entries()].filter(([, list]) => list.length > 1);
-      const clicheGroups = [...groups.entries()].filter(([skeleton]) => LEGACY_CLAICHES.includes(skeleton));
+      const clicheGroups = [...groups.entries()].filter(([skeleton]) => LEGACY_CLICHES.includes(skeleton));
 
       const targets = new Map();
       for (const [skeleton, list] of [...duplicateGroups, ...clicheGroups]) {
@@ -1778,8 +1814,8 @@ async function handleAction(action, data) {
         await query(
           `UPDATE vocabulary_words
            SET example_sentence = $1, example_translation = $2, example_target = $3
-           WHERE id = $4`,
-          [item.next.sentence, item.next.translation, item.next.target, item.id],
+           WHERE id = $4 AND list_id IN (SELECT id FROM vocabulary_lists WHERE user_id = $5)`,
+          [item.next.sentence, item.next.translation, item.next.target, item.id, data.userId],
         );
         report.updated += 1;
       }
@@ -1791,7 +1827,7 @@ async function handleAction(action, data) {
       return syncObsidianVocab({ query, userId: data.userId });
 
     default:
-      throw new Error('Unknown action: ' + action);
+      throw httpError(400, 'BAD_REQUEST', 'Unknown action: ' + action);
   }
 }
 
@@ -1839,6 +1875,12 @@ module.exports = async function handler(req, res) {
     res.status(200).json({ data: result });
   } catch (error) {
     console.error(error);
-    res.status(500).json({ error: error.message || 'Internal server error' });
+    if (error instanceof SyntaxError) {
+      res.status(400).json({ error: 'Invalid JSON body.' });
+      return;
+    }
+    const status = Number.isInteger(error?.status) ? error.status : 500;
+    const message = status === 500 ? 'Internal server error.' : (error.message || 'Request failed.');
+    res.status(status).json({ error: message });
   }
 };

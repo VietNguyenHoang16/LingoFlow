@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'theme/app_theme.dart';
 import 'pages/intro_page.dart';
+import 'pages/login_page.dart';
 import 'services/database_service.dart';
 import 'services/auth_service.dart';
 import 'services/display_settings_service.dart';
@@ -11,8 +12,25 @@ import 'services/notification_service.dart';
 import 'services/word_type_classifier.dart';
 import 'widgets/tts_audio_unlocker.dart';
 
+final GlobalKey<NavigatorState> _appNavigatorKey = GlobalKey<NavigatorState>();
+DateTime? _lastUnauthorizedRedirect;
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  DatabaseService.onUnauthorized = () {
+    final now = DateTime.now();
+    if (_lastUnauthorizedRedirect != null &&
+        now.difference(_lastUnauthorizedRedirect!) < const Duration(seconds: 2)) {
+      return;
+    }
+    _lastUnauthorizedRedirect = now;
+    final nav = _appNavigatorKey.currentState;
+    if (nav == null) return;
+    nav.pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => const LoginPage()),
+      (_) => false,
+    );
+  };
   // Nap co chu da luu truoc khung hinh dau tien de chu khong bi nhay co.
   await DisplaySettingsService.instance.load(
     screenWidth: _initialScreenWidth(),
@@ -22,11 +40,13 @@ void main() async {
       debugPrint('Database connection failed: $e');
     }),
   );
-  unawaited(
-    NotificationService().init().catchError((e) {
-      debugPrint('Notification init failed: $e');
-    }),
-  );
+  if (!kIsWeb) {
+    unawaited(
+      NotificationService().init().catchError((e) {
+        debugPrint('Notification init failed: $e');
+      }),
+    );
+  }
   // Background classify existing words once per app launch.
   // Delayed long enough that the first screens finish their network loads first.
   scheduleMicrotask(_backgroundClassify);
@@ -67,6 +87,7 @@ class MyApp extends StatelessWidget {
     return ScrollConfiguration(
       behavior: const BouncyScrollBehavior(),
       child: MaterialApp(
+        navigatorKey: _appNavigatorKey,
         title: 'VocabPro',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,

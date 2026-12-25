@@ -20,10 +20,15 @@ class GoogleVoiceService {
   DateTime _lastPlayedAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   static const Duration _minGap = Duration(milliseconds: 150);
-  static const String _proxyBaseUrl = 'https://vocab-virid.vercel.app/api/tts';
+  static const String _mobileApiBaseUrl = String.fromEnvironment(
+    'LINGOFLOW_API_BASE_URL',
+    defaultValue: 'https://vocab-virid.vercel.app',
+  );
 
-  static Uri buildAudioUri(String text) {
-    return Uri.parse(_proxyBaseUrl).replace(queryParameters: {
+  static Uri buildAudioUri(String text, {bool? isWebOverride}) {
+    final onWeb = isWebOverride ?? kIsWeb;
+    final base = onWeb ? '/api/tts' : '$_mobileApiBaseUrl/api/tts';
+    return Uri.parse(base).replace(queryParameters: {
       'tl': 'en',
       'q': text,
     });
@@ -35,7 +40,7 @@ class GoogleVoiceService {
       if (gap < _minGap) {
         await Future.delayed(_minGap - gap);
       }
-      final uri = buildAudioUri(text);
+      final uri = buildAudioUri(text, isWebOverride: _isWeb);
 
       // Web: phat bang the <audio> duy nhat (xem web/pwa.js). audioplayers_web
       // dinh audio vao AudioContext, ma iOS suspend AudioContext khi app xuong

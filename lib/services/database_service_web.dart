@@ -73,6 +73,9 @@ class DatabaseService {
   factory DatabaseService() => _instance;
   DatabaseService._internal();
 
+  /// Hook duoc gan o main.dart de tu dong chuyen ve LoginPage khi nhan 401.
+  static VoidCallback? onUnauthorized;
+
   bool _isInitialized = false;
 
   /// Cache getWordIndex theo userId; xoa khi co action sua du lieu tu.
@@ -161,6 +164,7 @@ class DatabaseService {
 
     if (response.statusCode == 401) {
       await AuthService().clearSession();
+      onUnauthorized?.call();
       throw Exception('Phien dang nhap het han. Vui long dang nhap lai.');
     }
 
@@ -641,7 +645,7 @@ class DatabaseService {
       'correctStreak': correctStreak,
       'easeFactor': easeFactor,
       'intervalDays': intervalDays,
-      'nextReviewDate': nextReviewDate.toIso8601String(),
+      'nextReviewDate': nextReviewDate.toUtc().toIso8601String(),
       'masteryLevel': masteryLevel,
       'lapseCount': lapseCount,
       'lastRating': lastRating,

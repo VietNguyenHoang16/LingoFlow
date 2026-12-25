@@ -169,4 +169,24 @@ void main() {
       expect(hard, lessThanOrEqualTo(SrsService.leechMaxInterval));
     });
   });
+
+  group('SrsService.isDueForReview', () {
+    final srs = SrsService();
+
+    test('null va thoi diem qua khu -> due, tuong lai gan -> chua due', () {
+      expect(srs.isDueForReview(null), isTrue);
+      expect(
+        srs.isDueForReview(DateTime.now().subtract(const Duration(minutes: 1))),
+        isTrue,
+      );
+      expect(
+        srs.isDueForReview(DateTime.now().add(const Duration(minutes: 30))),
+        isFalse,
+      );
+      expect(
+        srs.isDueForReview(DateTime.now().add(const Duration(days: 2))),
+        isFalse,
+      );
+    });
+  });
 }
