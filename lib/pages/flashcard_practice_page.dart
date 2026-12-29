@@ -11,7 +11,6 @@ import '../services/word_change_bus.dart';
 import '../services/word_details_parser.dart';
 import '../widgets/confetti_overlay.dart';
 import '../widgets/flip_word_card.dart';
-import '../widgets/mnemonic_editor_sheet.dart';
 import '../widgets/load_error_view.dart';
 
 class FlashcardPracticePage extends StatefulWidget {
@@ -427,7 +426,6 @@ class _FlashcardPracticePageState extends State<FlashcardPracticePage> {
                   topicTag: (word['topic_tag'] ?? '').toString(),
                   example: resolved['sentence'] ?? '',
                   exampleTranslation: resolved['translation'],
-                  mnemonic: (word['mnemonic'] ?? '').toString(),
                   commonSynonyms:
                       (word['common_synonyms'] ?? '').toString(),
                   collocations: (word['collocations'] ?? '').toString(),
@@ -438,13 +436,6 @@ class _FlashcardPracticePageState extends State<FlashcardPracticePage> {
                   showSpeakButton: false,
                   onTap: _toggleReveal,
                   onLongPress: () {},
-                  onEditMnemonic: () async {
-                    final saved =
-                        await showMnemonicEditorForWord(context, word);
-                    if (saved != null && mounted) {
-                      setState(() => word['mnemonic'] = saved);
-                    }
-                  },
                   onSpeak: () => unawaited(_speak(wordText)),
                 ),
               ),

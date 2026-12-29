@@ -15,7 +15,6 @@ import '../widgets/word_type_utils.dart';
 import '../widgets/word_type_badge.dart';
 import '../widgets/edit_word_sheet.dart';
 import '../widgets/example_manager_sheet.dart';
-import '../widgets/mnemonic_editor_sheet.dart';
 import '../widgets/quick_meaning_edit.dart';
 import '../widgets/save_feedback.dart';
 import '../widgets/topic_tag_badge.dart';
@@ -120,7 +119,6 @@ class _VocabularyListPageState extends State<VocabularyListPage> {
     required String topicTag,
     String exampleSentence = '',
     String exampleTranslation = '',
-    String mnemonic = '',
   }) async {
     await ExampleManagerSheet.show(
       context: context,
@@ -133,7 +131,6 @@ class _VocabularyListPageState extends State<VocabularyListPage> {
       topicTag: topicTag,
       exampleSentence: exampleSentence,
       exampleTranslation: exampleTranslation,
-      mnemonic: mnemonic,
     );
     // Tải lại từ để cập nhật giao diện sau khi sửa ví dụ
     await _loadWords();
@@ -151,7 +148,6 @@ class _VocabularyListPageState extends State<VocabularyListPage> {
     required bool isDifficult,
     String exampleSentence = '',
     String exampleTranslation = '',
-    String mnemonic = '',
   }) async {
     final theme = Theme.of(context);
     await showModalBottomSheet(
@@ -260,7 +256,7 @@ class _VocabularyListPageState extends State<VocabularyListPage> {
                 child: const Icon(Icons.menu_book_rounded, color: Colors.blue, size: 18),
               ),
               title: const Text(
-                'Ví dụ & Mẹo nhớ',
+                'Ví dụ',
                 style: TextStyle(fontFamily: 'Be Vietnam Pro', fontWeight: FontWeight.w600),
               ),
               onTap: () {
@@ -271,7 +267,6 @@ class _VocabularyListPageState extends State<VocabularyListPage> {
                   wordType: wordType, topicTag: topicTag,
                   exampleSentence: exampleSentence,
                   exampleTranslation: exampleTranslation,
-                  mnemonic: mnemonic,
                 );
               },
             ),
@@ -1446,7 +1441,6 @@ class _VocabularyListPageState extends State<VocabularyListPage> {
                         fullDetails: word['full_details'] ?? '',
                         exampleSentence: (word['example_sentence'] ?? '').toString(),
                         exampleTranslation: (word['example_translation'] ?? '').toString(),
-                        mnemonic: (word['mnemonic'] ?? '').toString(),
                         wordType: word['word_type'] ?? '',
                         topicTag: word['topic_tag'] ?? '',
                         isMastered: word['is_mastered'] ?? false,
@@ -1841,7 +1835,6 @@ class _VocabularyListPageState extends State<VocabularyListPage> {
     required bool isDark,
     String exampleSentence = '',
     String exampleTranslation = '',
-    String mnemonic = '',
     String commonSynonyms = '',
   }) {
     final theme = Theme.of(context);
@@ -1873,7 +1866,6 @@ class _VocabularyListPageState extends State<VocabularyListPage> {
                 isDifficult: isDifficult,
                 exampleSentence: exampleSentence,
                 exampleTranslation: exampleTranslation,
-                mnemonic: mnemonic,
               ),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
@@ -1947,7 +1939,6 @@ class _VocabularyListPageState extends State<VocabularyListPage> {
                         fullDetails: fullDetails,
                         exampleSentence: exampleSentence,
                         exampleTranslation: exampleTranslation,
-                        mnemonic: mnemonic,
                         wordType: wordType,
                         topicTag: topicTag,
                         isDifficult: isDifficult,
@@ -1979,48 +1970,8 @@ class _VocabularyListPageState extends State<VocabularyListPage> {
               ),
             ),
 
-            // Speaker + flip hint + add example icons (front only)
+            // Speaker icon (front only)
             if (!isFlipped) ...[
-              const SizedBox(width: 8),
-              Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerDown: (_) {},
-                child: GestureDetector(
-                  onTap: _isSelectionMode
-                      ? null
-                      : () => showMnemonicEditor(
-                            context: context,
-                            wordId: id,
-                            word: word,
-                            pronunciation: pronunciation,
-                            meaning: meaning,
-                            mnemonic: mnemonic,
-                          ),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.secondary.withAlpha(15),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.lightbulb_outline_rounded, size: 18, color: theme.colorScheme.secondary),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Mẹo nhớ',
-                          style: TextStyle(
-                            fontFamily: 'Be Vietnam Pro',
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: theme.colorScheme.secondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
               const SizedBox(width: 8),
               GestureDetector(
                 onTap: _isSelectionMode ? null : () => _speak(word),
@@ -2262,7 +2213,6 @@ class _VocabularyListPageState extends State<VocabularyListPage> {
     required LingoFlowColors colors,
     String exampleSentence = '',
     String exampleTranslation = '',
-    String mnemonic = '',
   }) {
     final typeTokens = wordType
         .split(',')
@@ -2404,42 +2354,6 @@ class _VocabularyListPageState extends State<VocabularyListPage> {
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: theme.colorScheme.primary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: _isSelectionMode
-                  ? null
-                  : () => showMnemonicEditor(
-                        context: context,
-                        wordId: id,
-                        word: word,
-                        pronunciation: pronunciation,
-                        meaning: meaning,
-                        mnemonic: mnemonic,
-                      ),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.secondary.withAlpha(15),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.lightbulb_outline_rounded, size: 14, color: theme.colorScheme.secondary),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Mẹo nhớ',
-                      style: TextStyle(
-                        fontFamily: 'Be Vietnam Pro',
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: theme.colorScheme.secondary,
                       ),
                     ),
                   ],

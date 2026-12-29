@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'mnemonic_sheet.dart';
 import 'synonym_block.dart';
 
 /// Panel ví dụ kiểu mặt sau flashcard cho màn Review.
@@ -12,12 +11,10 @@ class ReviewExamplePanel extends StatelessWidget {
   final String example;
   final String? translation;
   final String? target;
-  final String mnemonic;
   final String commonSynonyms;
   final Color accent;
   final bool compact;
   final VoidCallback onSpeak;
-  final Future<void> Function()? onEditMnemonic;
 
   const ReviewExamplePanel({
     super.key,
@@ -25,12 +22,10 @@ class ReviewExamplePanel extends StatelessWidget {
     required this.example,
     this.translation,
     this.target,
-    this.mnemonic = '',
     this.commonSynonyms = '',
     required this.accent,
     this.compact = false,
     required this.onSpeak,
-    this.onEditMnemonic,
   });
 
   Widget _buildSentence(ThemeData theme) {
@@ -69,10 +64,7 @@ class ReviewExamplePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (example.isEmpty &&
-        commonSynonyms.trim().isEmpty &&
-        mnemonic.trim().isEmpty &&
-        onEditMnemonic == null) {
+    if (example.isEmpty && commonSynonyms.trim().isEmpty) {
       return const SizedBox.shrink();
     }
     final theme = Theme.of(context);
@@ -181,16 +173,6 @@ class ReviewExamplePanel extends StatelessWidget {
                   ],
                 ],
               ),
-            ),
-          ],
-          if (mnemonic.trim().isNotEmpty || onEditMnemonic != null) ...[
-            SizedBox(height: compact ? 8 : 10),
-            MnemonicChip(
-              word: word,
-              mnemonic: mnemonic,
-              accent: accent,
-              compact: compact,
-              onEdit: onEditMnemonic,
             ),
           ],
           SynonymBlock(

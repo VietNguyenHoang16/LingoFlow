@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'favorite_button.dart';
-import 'mnemonic_sheet.dart';
 import 'synonym_block.dart';
 import 'topic_tag_badge.dart';
 import 'word_type_badge.dart';
@@ -24,7 +23,6 @@ class FlipWordCard extends StatefulWidget {
   final String example;
   final String? exampleTranslation;
   final String? exampleTarget;
-  final String mnemonic;
   final String commonSynonyms;
   final String collocations;
   final Color accent;
@@ -35,7 +33,6 @@ class FlipWordCard extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final VoidCallback onSpeak;
-  final Future<void> Function()? onEditMnemonic;
 
   /// Slot tuỳ chọn hiện trên hàng badge mặt trước (vd chip Trình độ / Độ thông
   /// dụng ở màn Gần đây). null = không hiện gì (các màn khác giữ nguyên).
@@ -54,7 +51,6 @@ class FlipWordCard extends StatefulWidget {
     required this.example,
     this.exampleTranslation,
     this.exampleTarget,
-    this.mnemonic = '',
     this.commonSynonyms = '',
     this.collocations = '',
     required this.accent,
@@ -65,7 +61,6 @@ class FlipWordCard extends StatefulWidget {
     required this.onTap,
     required this.onLongPress,
     required this.onSpeak,
-    this.onEditMnemonic,
     this.metaBadges,
   });
 
@@ -141,7 +136,6 @@ class _FlipWordCardState extends State<FlipWordCard>
                         example: widget.example,
                         exampleTranslation: widget.exampleTranslation,
                         exampleTarget: widget.exampleTarget,
-                        mnemonic: widget.mnemonic,
                         commonSynonyms: widget.commonSynonyms,
                         collocations: widget.collocations,
                         accent: widget.accent,
@@ -149,7 +143,6 @@ class _FlipWordCardState extends State<FlipWordCard>
                         showFlipHint: widget.showFlipHint,
                         showSpeakButton: widget.showSpeakButton,
                         onSpeak: widget.onSpeak,
-                        onEditMnemonic: widget.onEditMnemonic,
                       ),
                     )
                   : _CardFront(
@@ -374,7 +367,6 @@ class _CardBack extends StatelessWidget {
   final String example;
   final String? exampleTranslation;
   final String? exampleTarget;
-  final String mnemonic;
   final String commonSynonyms;
   final String collocations;
   final Color accent;
@@ -382,7 +374,6 @@ class _CardBack extends StatelessWidget {
   final bool showFlipHint;
   final bool showSpeakButton;
   final VoidCallback onSpeak;
-  final Future<void> Function()? onEditMnemonic;
 
   const _CardBack({
     required this.word,
@@ -391,7 +382,6 @@ class _CardBack extends StatelessWidget {
     required this.example,
     this.exampleTranslation,
     this.exampleTarget,
-    this.mnemonic = '',
     this.commonSynonyms = '',
     this.collocations = '',
     required this.accent,
@@ -399,7 +389,6 @@ class _CardBack extends StatelessWidget {
     required this.showFlipHint,
     required this.showSpeakButton,
     required this.onSpeak,
-    this.onEditMnemonic,
   });
 
   Widget _buildExampleSentence() {
@@ -567,15 +556,6 @@ class _CardBack extends StatelessWidget {
                   ],
                 ],
               ),
-            ),
-          ],
-          if (mnemonic.trim().isNotEmpty || onEditMnemonic != null) ...[
-            const SizedBox(height: 10),
-            MnemonicChip(
-              word: word,
-              mnemonic: mnemonic,
-              accent: accent,
-              onEdit: onEditMnemonic,
             ),
           ],
           SynonymBlock(

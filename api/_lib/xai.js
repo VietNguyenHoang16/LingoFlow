@@ -553,40 +553,6 @@ function normalizeGeneratedExample(parsed, word) {
   return { sentence, translation, target };
 }
 
-// Meo nho: mot doan tieng Viet noi am/viet/goc tu voi nghia de de nho.
-function buildMnemonicPrompt({ word, pronunciation, meaning, wordType }) {
-  const w = String(word || '').trim();
-  const ipa = String(pronunciation || '').trim();
-  const m = firstMeaning(meaning);
-  return `You write a short Vietnamese memory hook ("Mẹo nhớ") that helps a Vietnamese learner remember ONE English word.
-
-First pick the strongest angle for THIS word. Do not use the same angle every time:
-1. Etymology: if "${w}" has a real, recognizable root, prefix or suffix, name it, give its literal/original meaning, and 1-2 related English words the learner likely knows (example: critically -> critic -> Greek kritikos "able to judge"; related: critic, criticism, criterion). Only do this when you are sure the root is real. Never guess or invent an etymology.
-2. Sound or spelling: a Vietnamese sound-alike that points to the meaning.
-3. A concrete scene.
-
-Then write 2-4 sentences (35-90 words) of natural spoken Vietnamese:
-- Put the meaning in ONE specific, physical scene: a named person, a place, an object, an action the learner can picture. Show what someone does or says, not an abstract explanation.
-- If you used etymology, make the root's literal meaning the bridge to that scene.
-- Never reuse a fixed template. Vary the opening and the structure from word to word. Do not start with "Hãy tưởng tượng" or "Từ ..." every time.
-- No headings, labels, bullet points, emoji or quotes.
-- No vague simile ("giống như một ...") unless it paints an actual picture.
-- Do not invent a different meaning. Do not write an English example sentence.
-${ipa ? `- Pronunciation is /${ipa}/: you may add a close Vietnamese reading if it helps the sound hook.\n` : ''}
-Word: ${w}
-Part of speech: ${wordType || 'unknown'}
-Vietnamese meaning: ${m}
-Pronunciation (IPA): ${ipa || 'unknown'}
-
-Reply with JSON only: {"mnemonic":"..."}`;
-}
-
-function normalizeGeneratedMnemonic(parsed) {
-  const mnemonic = clean(parsed?.mnemonic, 1200);
-  if (!mnemonic) throw new Error('AI returned an empty mnemonic');
-  return { mnemonic };
-}
-
 // Tu placeholder trong cum (vd "put someone down", "give something up"): nguoi
 // hoc thay bang nguoi/do cu the khi dat cau nen bo qua khi doi chieu.
 const EXAMPLE_PLACEHOLDERS = new Set([
@@ -893,20 +859,6 @@ function createAiChain(rawConfigs) {
     );
   }
 
-  // Meo nho tieng Viet cho mot tu (nguoi dung bam "AI goi y").
-  async function generateMnemonic(
-    { word, pronunciation, meaning, wordType },
-    { timeoutMs = 15000, deadline } = {},
-  ) {
-    const w = String(word || '').trim();
-    if (!w) throw new Error('Thiếu từ để tạo mẹo nhớ.');
-    return run(
-      buildMnemonicPrompt({ word: w, pronunciation, meaning, wordType }),
-      (parsed) => normalizeGeneratedMnemonic(parsed),
-      { timeoutMs, deadline },
-    );
-  }
-
   // Nghia tieng Viet + loai tu cho tu nguoi dung dan vao (import / sua tu).
   async function generateWordInfo({ word }, { timeoutMs = 10000, deadline, style } = {}) {
     const w = String(word || '').trim();
@@ -929,17 +881,12 @@ function createAiChain(rawConfigs) {
     );
   }
 
-  return { generate, generateMnemonic, generateWordInfo, classifyWords, configs };
+  return { generate, generateWordInfo, classifyWords, configs };
 }
 
 async function generateExample(input, { timeoutMs = 10000, used, aiConfigs, chain } = {}) {
   const activeChain = chain || createAiChain(aiConfigs);
   return activeChain.generate(input, { timeoutMs, used });
-}
-
-async function generateMnemonic(input, { timeoutMs = 15000, aiConfigs, chain } = {}) {
-  const activeChain = chain || createAiChain(aiConfigs);
-  return activeChain.generateMnemonic(input, { timeoutMs });
 }
 
 async function testAiProvider(raw, { timeoutMs = 15000 } = {}) {
@@ -971,7 +918,6 @@ module.exports = {
   EXAMPLE_CONTEXTS,
   MAX_STYLE_CUSTOM,
   buildExamplePrompt,
-  buildMnemonicPrompt,
   buildStylePrompt,
   buildWordInfoPrompt,
   buildClassifyPrompt,
@@ -981,11 +927,9 @@ module.exports = {
   exampleContainsTarget,
   firstMeaning,
   generateExample,
-  generateMnemonic,
   normalizeChatEndpoint,
   normalizeExampleStyle,
   normalizeGeneratedExample,
-  normalizeGeneratedMnemonic,
   normalizeGeneratedWordInfo,
   normalizeClassifyResult,
   normalizeSentenceKey,

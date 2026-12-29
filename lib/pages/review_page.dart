@@ -14,8 +14,6 @@ import '../widgets/favorite_button.dart';
 import '../widgets/meaning_choice_card.dart';
 import '../widgets/practice_mode_sheet.dart';
 import '../widgets/review_example_panel.dart';
-import '../widgets/mnemonic_sheet.dart';
-import '../widgets/mnemonic_editor_sheet.dart';
 import '../services/srs_service.dart';
 import '../services/tts_settings_service.dart';
 import '../services/word_enrichment_service.dart';
@@ -1120,12 +1118,6 @@ class _ReviewPageState extends State<ReviewPage>
     }
   }
 
-  Future<void> _editMnemonic(Map<String, dynamic> word) async {
-    final saved = await showMnemonicEditorForWord(context, word);
-    if (saved == null || !mounted) return;
-    setState(() => word['mnemonic'] = saved);
-  }
-
   /// Chinh nhanh Trinh do / Do thong dung ngay tren the (cham chip).
   Future<void> _editWordMeta(String field) async {    final word = _currentWordSafe;
     if (word == null || _wordOptionsOpen || _isGrading || _isWordBusy) return;
@@ -1482,11 +1474,10 @@ class _ReviewPageState extends State<ReviewPage>
                 ),
               ),
 
-              // Panel chi tiết: chỉ hiện khi có ví dụ / từ đồng nghĩa / mẹo nhớ.
+              // Panel chi tiết: chỉ hiện khi có ví dụ / từ đồng nghĩa.
               if (_showAnswer &&
                   (((currentWord['example'] ?? '') as String).isNotEmpty ||
-                      ((currentWord['common_synonyms'] ?? '') as String).isNotEmpty ||
-                      ((currentWord['mnemonic'] ?? '') as String).isNotEmpty))
+                      ((currentWord['common_synonyms'] ?? '') as String).isNotEmpty))
                 ReviewExamplePanel(
                   word: (currentWord['word'] ?? '').toString(),
                   example: (currentWord['example'] ?? '').toString(),
@@ -1496,8 +1487,6 @@ class _ReviewPageState extends State<ReviewPage>
                   target: (currentWord['example_target'] ?? '').toString().isEmpty
                       ? null
                       : (currentWord['example_target'] ?? '').toString(),
-                  mnemonic: (currentWord['mnemonic'] ?? '').toString(),
-                  onEditMnemonic: () => _editMnemonic(currentWord),
                   commonSynonyms: (currentWord['common_synonyms'] ?? '').toString(),
                   accent: theme.colorScheme.primary,
                   compact: compactMode,
@@ -1863,18 +1852,7 @@ class _ReviewPageState extends State<ReviewPage>
           ),
           SizedBox(height: compact ? 6 : 10),
         ],
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Flexible(child: _buildAnswerWord(currentWord, theme, compact)),
-            const SizedBox(width: 2),
-            MnemonicIconButton(
-              word: (currentWord['word'] ?? '').toString(),
-              mnemonic: (currentWord['mnemonic'] ?? '').toString(),
-              onEdit: () => _editMnemonic(currentWord),
-            ),
-          ],
-        ),
+        _buildAnswerWord(currentWord, theme, compact),
         if ((currentWord['pronunciation'] ?? '').isNotEmpty) ...[
           const SizedBox(height: 4),
           Text(
