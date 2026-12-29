@@ -22,6 +22,8 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   final TextEditingController _phoneController = TextEditingController();
   final FocusNode _phoneFocus = FocusNode();
+  final TextEditingController _passwordController = TextEditingController();
+  final FocusNode _passwordFocus = FocusNode();
 
   late final AnimationController _entrance = AnimationController(
     vsync: this,
@@ -48,6 +50,8 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   bool _isRegisterMode = false;
   bool _pressed = false;
   bool _phoneFocused = false;
+  bool _passwordFocused = false;
+  bool _obscurePassword = true;
   String? _errorText;
 
   @override
@@ -62,11 +66,21 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
         setState(() => _phoneFocused = _phoneFocus.hasFocus);
       }
     });
+    _passwordFocus.addListener(() {
+      if (_passwordFocused != _passwordFocus.hasFocus) {
+        setState(() => _passwordFocused = _passwordFocus.hasFocus);
+      }
+    });
     _phoneController.addListener(() {
       final hadError = _errorText != null;
       setState(() {
         if (hadError) _errorText = null;
       });
+    });
+    _passwordController.addListener(() {
+      if (_errorText != null) {
+        setState(() => _errorText = null);
+      }
     });
   }
 
@@ -74,6 +88,8 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   void dispose() {
     _phoneController.dispose();
     _phoneFocus.dispose();
+    _passwordController.dispose();
+    _passwordFocus.dispose();
     _entrance.dispose();
     _float.dispose();
     _drift.dispose();
@@ -109,6 +125,12 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
       _phoneFocus.requestFocus();
       return;
     }
+    final password = _passwordController.text;
+    if (password.length < 4 || password.length > 64) {
+      _showError('Mật khẩu / mã PIN cần từ 4 đến 64 ký tự');
+      _passwordFocus.requestFocus();
+      return;
+    }
 
     setState(() {
       _isLoading = true;
@@ -120,12 +142,12 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
       final formattedPhone = _formatPhoneNumber(_digits);
 
       if (_isRegisterMode) {
-        final success = await db.registerUser(formattedPhone);
+        final success = await db.registerUser(formattedPhone, password);
         if (!mounted) return;
         if (success) {
           setState(() {
             _isRegisterMode = false;
-            _phoneController.clear();
+            _passwordController.clear();
           });
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Đăng ký thành công! Giờ bạn đăng nhập nhé.')),
@@ -134,13 +156,19 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
           _showError('Số điện thoại này đã đăng ký');
         }
       } else {
-        final result = await db.loginUser(formattedPhone);
+        final result = await db.loginUser(formattedPhone, password);
         if (!mounted) return;
         if (result != null) {
           final userId = result['userId'] as int;
           final token = result['token'] as String;
+          final initialized = result['passwordInitialized'] == true;
           await AuthService().saveSession(formattedPhone, userId, token: token);
           if (!mounted) return;
+          if (initialized) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Đã thiết lập mật khẩu bảo vệ tài khoản!')),
+            );
+          }
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => DashboardPage(userId: userId)),
@@ -163,6 +191,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
       _isRegisterMode = !_isRegisterMode;
       _errorText = null;
       _phoneController.clear();
+      _passwordController.clear();
     });
   }
 
@@ -501,6 +530,8 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
             _buildModeToggle(theme),
             const SizedBox(height: 20),
             _buildPhoneField(theme),
+            const SizedBox(height: 14),
+            _buildPasswordField(theme),
             AnimatedSize(
               duration: const Duration(milliseconds: 180),
               alignment: Alignment.topCenter,
@@ -684,11 +715,12 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
                       controller: _phoneController,
                       focusNode: _phoneFocus,
                       keyboardType: TextInputType.phone,
+                      textInputAction: TextInputAction.next,
                       inputFormatters: [
                         FilteringTextInputFormatter.digitsOnly,
                         LengthLimitingTextInputFormatter(9),
                       ],
-                      onSubmitted: (_) => _handleSubmit(),
+                      onSubmitted: (_) => _passwordFocus.requestFocus(),
                       style: TextStyle(
                         fontFamily: 'Plus Jakarta Sans',
                         fontWeight: FontWeight.w700,
@@ -737,6 +769,118 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildPasswordField(ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 8),
+          child: Text(
+            'Mật khẩu / Mã PIN',
+            style: TextStyle(
+              fontFamily: 'Be Vietnam Pro',
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.2,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+          height: 60,
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: _errorText != null
+                  ? theme.colorScheme.error
+                  : (_passwordFocused
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.outlineVariant),
+              width: _passwordFocused || _errorText != null ? 1.8 : 1.2,
+            ),
+            boxShadow: _passwordFocused
+                ? [
+                    BoxShadow(
+                      color: theme.colorScheme.primary.withAlpha(40),
+                      blurRadius: 18,
+                      spreadRadius: 1,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 16, right: 10),
+                child: Icon(
+                  Icons.lock_outline_rounded,
+                  size: 20,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              Expanded(
+                child: TextField(
+                  controller: _passwordController,
+                  focusNode: _passwordFocus,
+                  obscureText: _obscurePassword,
+                  textInputAction: TextInputAction.done,
+                  inputFormatters: [LengthLimitingTextInputFormatter(64)],
+                  onSubmitted: (_) => _handleSubmit(),
+                  style: TextStyle(
+                    fontFamily: 'Plus Jakarta Sans',
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: 'Tối thiểu 4 ký tự',
+                    counterText: '',
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    isDense: true,
+                    hintStyle: TextStyle(
+                      fontFamily: 'Be Vietnam Pro',
+                      fontWeight: FontWeight.w500,
+                      fontSize: 14,
+                      color: theme.colorScheme.onSurfaceVariant.withAlpha(110),
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                icon: Icon(
+                  _obscurePassword
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  size: 20,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (!_isRegisterMode)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 4),
+            child: Text(
+              'Tài khoản cũ chưa có mật khẩu: nhập mật khẩu lần đầu để khoá tài khoản.',
+              style: TextStyle(
+                fontFamily: 'Be Vietnam Pro',
+                fontSize: 11.5,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+      ],
     );
   }
 

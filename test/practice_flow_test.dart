@@ -143,9 +143,11 @@ void main() {
       expect(find.text('Đúng rồi!'), findsOneWidget);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(find.text('Đã học xong!'), findsOneWidget);
       expect(requests.where((r) => r['action'] == 'updateWordReview'), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
     }, () => client);
   });
 }

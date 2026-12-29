@@ -52,10 +52,12 @@
   <main class="page">
     <section id="auth-gate" class="panel auth-gate">
       <h1>Phân loại từ</h1>
-      <p class="subtitle">Nhập số điện thoại LingoFlow để tiếp tục.</p>
+      <p class="subtitle">Nhập số điện thoại và mật khẩu LingoFlow để tiếp tục.</p>
       <form id="login-form" class="auth-form">
         <label for="phone">Số điện thoại</label>
         <input id="phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="10" placeholder="9xx xxx xxx" required>
+        <label for="password">Mật khẩu / Mã PIN</label>
+        <input id="password" type="password" autocomplete="current-password" minlength="4" maxlength="64" placeholder="Tối thiểu 4 ký tự" required>
         <div id="auth-error" class="auth-error" role="alert"></div>
         <button class="primary" id="login-button" type="submit">Đăng nhập</button>
       </form>
@@ -166,15 +168,18 @@
         el.textContent = error.message;
       }
     }
-    async function login(phoneInput) {
+    async function login(phoneInput, passwordInput) {
       const response = await fetch('/api/lingoflow', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'loginUser', data: { phoneNumber: formatPhone(phoneInput) } }),
+        body: JSON.stringify({
+          action: 'loginUser',
+          data: { phoneNumber: formatPhone(phoneInput), password: String(passwordInput || '') },
+        }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.data || !payload.data.token) {
-        throw new Error(payload.error || 'Số điện thoại chưa đăng ký hoặc đăng nhập thất bại.');
+        throw new Error(payload.error || 'Số điện thoại hoặc mật khẩu không đúng.');
       }
       const token = payload.data.token;
       localStorage.setItem('auth_token', token);
@@ -319,11 +324,22 @@
       const button = $('login-button');
       button.disabled = true;
       $('auth-error').textContent = '';
-      try { await login($('phone').value); showShell(); }
+      try { await login($('phone').value, $('password').value); $('password').value = ''; showShell(); }
       catch (error) { $('auth-error').textContent = error.message; }
       finally { button.disabled = false; }
     });
-    $('logout').addEventListener('click', () => { clearToken(); showAuth(); });
+    $('logout').addEventListener('click', () => {
+      const tok = getToken();
+      if (tok) {
+        fetch('/api/lingoflow', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+          body: JSON.stringify({ action: 'logoutUser' }),
+        }).catch(() => {});
+      }
+      clearToken();
+      showAuth();
+    });
     $('connect').addEventListener('click', connect);
     $('run').addEventListener('click', run);
 

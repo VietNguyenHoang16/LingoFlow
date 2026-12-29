@@ -223,14 +223,42 @@ class DatabaseService {
   }
 
   // ---- Auth ----
-  Future<bool> registerUser(String phoneNumber) async {
-    return _request<bool>('registerUser', data: {'phoneNumber': phoneNumber});
+  Future<bool> registerUser(String phoneNumber, String password) async {
+    return _request<bool>(
+      'registerUser',
+      data: {'phoneNumber': phoneNumber, 'password': password},
+    );
   }
 
-  Future<Map<String, dynamic>?> loginUser(String phoneNumber) async {
-    final value = await _request<dynamic>('loginUser', data: {'phoneNumber': phoneNumber});
+  Future<Map<String, dynamic>?> loginUser(String phoneNumber, String password) async {
+    final value = await _request<dynamic>(
+      'loginUser',
+      data: {'phoneNumber': phoneNumber, 'password': password},
+    );
     if (value == null) return null;
     return Map<String, dynamic>.from(value as Map);
+  }
+
+  Future<bool> getHasPassword() async {
+    final result = await _request<Map<String, dynamic>>('getAuthStatus');
+    return result['hasPassword'] == true;
+  }
+
+  Future<void> changePassword({
+    String currentPassword = '',
+    required String newPassword,
+  }) async {
+    await _request<Map<String, dynamic>>(
+      'changePassword',
+      data: {
+        'currentPassword': currentPassword,
+        'newPassword': newPassword,
+      },
+    );
+  }
+
+  Future<void> logoutUser() async {
+    await _request<dynamic>('logoutUser');
   }
 
   // ---- Categories ----

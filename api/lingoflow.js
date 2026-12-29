@@ -237,6 +237,119 @@ async function dropColumnIfExists(table, column) {
 }
 
 const MAX_AI_CONFIGS = 3;
+const API_KEY_MASK_PREFIX = '••••••••';
+const MIN_PASSWORD_LEN = 4;
+const MAX_PASSWORD_LEN = 64;
+const MAX_LOGIN_ATTEMPTS = 5;
+const TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+
+function maskApiKey(rawKey) {
+  const key = String(rawKey || '').trim();
+  if (!key) return '';
+  if (key.length <= 6) return API_KEY_MASK_PREFIX;
+  return API_KEY_MASK_PREFIX + key.slice(-4);
+}
+
+function isMaskedApiKey(rawKey) {
+  return String(rawKey || '').trim().startsWith('••••');
+}
+
+function normalizeBaseUrlForMatch(rawUrl) {
+  return String(rawUrl || '').trim().replace(/\/+$/, '').toLowerCase();
+}
+
+function maskAiConfigForClient(cfg) {
+  return {
+    name: cfg.name,
+    baseUrl: cfg.baseUrl,
+    apiKey: maskApiKey(cfg.apiKey),
+    model: cfg.model,
+  };
+}
+
+function resolveIncomingAiKey(item, existingConfigs) {
+  const rawKey = String(item?.apiKey || '').trim();
+  if (!isMaskedApiKey(rawKey)) return rawKey;
+  const targetUrl = normalizeBaseUrlForMatch(item?.baseUrl);
+  const matched = existingConfigs.find(
+    (cfg) =>
+      normalizeBaseUrlForMatch(cfg.baseUrl) === targetUrl &&
+      maskApiKey(cfg.apiKey) === rawKey,
+  );
+  if (!matched) {
+    throw httpError(
+      422,
+      'VALIDATION_ERROR',
+      'Đổi Base URL hoặc thêm mới cần nhập lại API key.',
+    );
+  }
+  return matched.apiKey;
+}
+
+function validatePhone(rawPhone) {
+  const phone = String(rawPhone || '').trim();
+  if (!/^\+?\d{9,15}$/.test(phone)) {
+    throw httpError(422, 'VALIDATION_ERROR', 'Số điện thoại không hợp lệ.');
+  }
+  return phone;
+}
+
+function validatePassword(rawPassword) {
+  const pwd = String(rawPassword ?? '');
+  if (pwd.length < MIN_PASSWORD_LEN || pwd.length > MAX_PASSWORD_LEN) {
+    throw httpError(
+      422,
+      'VALIDATION_ERROR',
+      `Mật khẩu / mã PIN cần từ ${MIN_PASSWORD_LEN} đến ${MAX_PASSWORD_LEN} ký tự.`,
+    );
+  }
+  return pwd;
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPassword(password, storedHash) {
+  const parts = String(storedHash || '').split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, hexExpected] = parts;
+  if (!salt || !hexExpected) return false;
+  const expected = Buffer.from(hexExpected, 'hex');
+  const actual = crypto.scryptSync(password, salt, expected.length);
+  if (actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+function isAccountLocked(lockedUntil) {
+  if (!lockedUntil) return false;
+  const ts = new Date(lockedUntil).getTime();
+  return Number.isFinite(ts) && ts > Date.now();
+}
+
+async function recordFailedPasswordAttempt(userId, currentFailedCount) {
+  const nextCount = asInt(currentFailedCount) + 1;
+  if (nextCount >= MAX_LOGIN_ATTEMPTS) {
+    await query(
+      `UPDATE users
+       SET failed_login_count = 0,
+           locked_until = CURRENT_TIMESTAMP + INTERVAL '15 minutes'
+       WHERE id = $1`,
+      [userId],
+    );
+    throw httpError(
+      429,
+      'TOO_MANY_ATTEMPTS',
+      'Nhập sai quá 5 lần. Tài khoản tạm khoá 15 phút.',
+    );
+  }
+  await query('UPDATE users SET failed_login_count = $1 WHERE id = $2', [
+    nextCount,
+    userId,
+  ]);
+}
 
 function normalizeStoredAiConfigs(raw) {
   if (!Array.isArray(raw)) return [];
@@ -289,11 +402,15 @@ async function getUserAiExampleStyle(userId) {
 }
 
 // Tang len moi khi them migration trong ensureSchema, neu khong se bi gate bo qua.
-const SCHEMA_VERSION = 11;
+const SCHEMA_VERSION = 12;
 
 let requiredColumnsReady;
 async function ensureRequiredColumns() {
   if (requiredColumnsReady) return;
+  await addColumnIfNotExists('users', 'password_hash', 'TEXT');
+  await addColumnIfNotExists('users', 'failed_login_count', 'INTEGER DEFAULT 0');
+  await addColumnIfNotExists('users', 'locked_until', 'TIMESTAMP');
+  await addColumnIfNotExists('auth_tokens', 'expires_at', 'TIMESTAMP');
   await addColumnIfNotExists('vocabulary_words', 'collocations', 'TEXT');
   // v8: "tu kho" -> "yeu thich". Reset trang (user chon) roi bo cot cu.
   await addColumnIfNotExists('vocabulary_words', 'is_favorite', 'BOOLEAN DEFAULT FALSE');
@@ -328,14 +445,19 @@ async function ensureSchema() {
       `);
       await addColumnIfNotExists('users', 'ai_configs', 'TEXT');
       await addColumnIfNotExists('users', 'ai_example_style', 'TEXT');
+      await addColumnIfNotExists('users', 'password_hash', 'TEXT');
+      await addColumnIfNotExists('users', 'failed_login_count', 'INTEGER DEFAULT 0');
+      await addColumnIfNotExists('users', 'locked_until', 'TIMESTAMP');
 
       await query(`
         CREATE TABLE IF NOT EXISTS auth_tokens (
           token VARCHAR(64) PRIMARY KEY,
           user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          expires_at TIMESTAMP,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
       `);
+      await addColumnIfNotExists('auth_tokens', 'expires_at', 'TIMESTAMP');
 
       await query(`
         CREATE TABLE IF NOT EXISTS vocabulary_lists (
@@ -450,8 +572,14 @@ async function handleAction(action, data) {
 
     // ---- Auth ----
     case 'registerUser': {
+      const phone = validatePhone(data.phoneNumber);
+      const pwd = validatePassword(data.password);
+      const pwdHash = hashPassword(pwd);
       try {
-        await query('INSERT INTO users (phone_number) VALUES ($1)', [data.phoneNumber]);
+        await query(
+          'INSERT INTO users (phone_number, password_hash) VALUES ($1, $2)',
+          [phone, pwdHash],
+        );
         return true;
       } catch (error) {
         if (error.code === '23505') return false;
@@ -460,12 +588,119 @@ async function handleAction(action, data) {
     }
 
     case 'loginUser': {
-      const rows = await query('SELECT id FROM users WHERE phone_number = $1', [data.phoneNumber]);
+      const phone = validatePhone(data.phoneNumber);
+      const pwd = validatePassword(data.password);
+      const rows = await query(
+        'SELECT id, password_hash, failed_login_count, locked_until FROM users WHERE phone_number = $1 LIMIT 1',
+        [phone],
+      );
       if (rows.length === 0) return null;
-      const userId = asInt(rows[0].id);
+      const user = rows[0];
+      const userId = asInt(user.id);
+
+      if (isAccountLocked(user.locked_until)) {
+        throw httpError(
+          429,
+          'TOO_MANY_ATTEMPTS',
+          'Nhập sai quá 5 lần. Tài khoản tạm khoá 15 phút.',
+        );
+      }
+
+      let passwordInitialized = false;
+      if (user.password_hash) {
+        if (!verifyPassword(pwd, user.password_hash)) {
+          await recordFailedPasswordAttempt(userId, user.failed_login_count);
+          throw httpError(
+            401,
+            'INVALID_CREDENTIALS',
+            'Số điện thoại hoặc mật khẩu không đúng.',
+          );
+        }
+        await query(
+          'UPDATE users SET failed_login_count = 0, locked_until = NULL WHERE id = $1',
+          [userId],
+        );
+      } else {
+        // Tai khoan cu chua co mat khau: lan dang nhap dau tien dat mat khau
+        // va thu hoi toan bo token cu chua duoc bao ve.
+        const pwdHash = hashPassword(pwd);
+        await query(
+          'UPDATE users SET password_hash = $1, failed_login_count = 0, locked_until = NULL WHERE id = $2',
+          [pwdHash, userId],
+        );
+        await query('DELETE FROM auth_tokens WHERE user_id = $1', [userId]);
+        passwordInitialized = true;
+      }
+
+      await query(
+        'DELETE FROM auth_tokens WHERE user_id = $1 AND expires_at IS NOT NULL AND expires_at <= CURRENT_TIMESTAMP',
+        [userId],
+      );
       const token = crypto.randomBytes(32).toString('hex');
-      await query('INSERT INTO auth_tokens (token, user_id) VALUES ($1, $2)', [token, userId]);
-      return { userId, token };
+      const expiresAt = new Date(Date.now() + TOKEN_TTL_MS);
+      await query(
+        'INSERT INTO auth_tokens (token, user_id, expires_at) VALUES ($1, $2, $3)',
+        [token, userId, expiresAt],
+      );
+      return { userId, token, passwordInitialized };
+    }
+
+    case 'getAuthStatus': {
+      const rows = await query(
+        'SELECT password_hash IS NOT NULL AS has_password FROM users WHERE id = $1 LIMIT 1',
+        [data.userId],
+      );
+      return { hasPassword: rows.length > 0 && Boolean(rows[0].has_password) };
+    }
+
+    case 'changePassword': {
+      const newPwd = validatePassword(data.newPassword);
+      const rows = await query(
+        'SELECT password_hash, failed_login_count, locked_until FROM users WHERE id = $1 LIMIT 1',
+        [data.userId],
+      );
+      if (rows.length === 0) throw httpError(404, 'NOT_FOUND', 'Không tìm thấy tài khoản.');
+      const user = rows[0];
+      if (isAccountLocked(user.locked_until)) {
+        throw httpError(
+          429,
+          'TOO_MANY_ATTEMPTS',
+          'Nhập sai quá 5 lần. Tài khoản tạm khoá 15 phút.',
+        );
+      }
+      if (user.password_hash) {
+        const currentPwd = String(data.currentPassword ?? '');
+        if (!currentPwd || !verifyPassword(currentPwd, user.password_hash)) {
+          await recordFailedPasswordAttempt(data.userId, user.failed_login_count);
+          throw httpError(401, 'INVALID_CREDENTIALS', 'Mật khẩu hiện tại không đúng.');
+        }
+      }
+      const pwdHash = hashPassword(newPwd);
+      await query(
+        'UPDATE users SET password_hash = $1, failed_login_count = 0, locked_until = NULL WHERE id = $2',
+        [pwdHash, data.userId],
+      );
+      if (data.currentToken) {
+        await query(
+          'DELETE FROM auth_tokens WHERE user_id = $1 AND token <> $2',
+          [data.userId, data.currentToken],
+        );
+        await query(
+          'UPDATE auth_tokens SET expires_at = $1 WHERE token = $2 AND expires_at IS NULL',
+          [new Date(Date.now() + TOKEN_TTL_MS), data.currentToken],
+        );
+      }
+      return { hasPassword: true };
+    }
+
+    case 'logoutUser': {
+      if (data.currentToken) {
+        await query(
+          'DELETE FROM auth_tokens WHERE token = $1 AND user_id = $2',
+          [data.currentToken, data.userId],
+        );
+      }
+      return { loggedOut: true };
     }
 
     case 'userExists': {
@@ -743,25 +978,43 @@ async function handleAction(action, data) {
     }
 
     case 'testAiProvider': {
+      let apiKey = String(data.apiKey || '').trim();
+      if (isMaskedApiKey(apiKey)) {
+        const existing = await getUserAiConfigs(data.userId);
+        try {
+          apiKey = resolveIncomingAiKey(data, existing);
+        } catch (err) {
+          return { ok: false, latencyMs: 0, message: err.message };
+        }
+      }
       return testAiProvider({
         name: data.name,
         baseUrl: data.baseUrl,
-        apiKey: data.apiKey,
+        apiKey,
         model: data.model,
       });
     }
 
     case 'getAiConfigs': {
-      return getUserAiConfigs(data.userId);
+      const configs = await getUserAiConfigs(data.userId);
+      return configs.map(maskAiConfigForClient);
     }
 
     case 'saveAiConfigs': {
-      const configs = normalizeStoredAiConfigs(data.configs);
+      const existing = await getUserAiConfigs(data.userId);
+      const rawList = Array.isArray(data.configs) ? data.configs.slice(0, MAX_AI_CONFIGS) : [];
+      const resolvedList = rawList
+        .filter((item) => item && typeof item === 'object')
+        .map((item) => ({
+          ...item,
+          apiKey: resolveIncomingAiKey(item, existing),
+        }));
+      const configs = normalizeStoredAiConfigs(resolvedList);
       await query('UPDATE users SET ai_configs = $1 WHERE id = $2', [
         JSON.stringify(configs),
         data.userId,
       ]);
-      return configs;
+      return configs.map(maskAiConfigForClient);
     }
 
     // Cach AI chon nghia va dat cau vi du (theo tai khoan).
@@ -1803,13 +2056,16 @@ module.exports = async function handler(req, res) {
         res.status(401).json({ error: 'Thieu token xac thuc' });
         return;
       }
-      const rows = await query('SELECT user_id FROM auth_tokens WHERE token = $1 LIMIT 1', [token]);
+      const rows = await query(
+        'SELECT user_id FROM auth_tokens WHERE token = $1 AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) LIMIT 1',
+        [token],
+      );
       if (rows.length === 0) {
         res.status(401).json({ error: 'Phien dang nhap het han. Vui long dang nhap lai.' });
         return;
       }
       // userId luon lay tu token - khong tin client gui len
-      data = { ...data, userId: asInt(rows[0].user_id) };
+      data = { ...data, userId: asInt(rows[0].user_id), currentToken: token };
     }
 
     const result = await handleAction(payload.action, data);

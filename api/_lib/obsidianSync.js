@@ -1,7 +1,5 @@
-const DEFAULT_REPO = 'VietNguyenHoang16/Obsidian';
 const DEFAULT_BRANCH = 'main';
 const DEFAULT_PATH = 'Vocab/LingoFlow.md';
-const DEFAULT_SYNC_PHONE = '+84375098325';
 const GITHUB_TIMEOUT_MS = 5000;
 
 function normalizePhone(value) {
@@ -144,15 +142,16 @@ async function syncObsidianVocab({
     return { synced: false, skipped: true, reason: 'missing_user' };
   }
 
-  const syncPhone = env.OBSIDIAN_SYNC_PHONE !== undefined
-    ? String(env.OBSIDIAN_SYNC_PHONE).trim()
-    : DEFAULT_SYNC_PHONE;
-  if (syncPhone) {
-    const users = await query('SELECT phone_number FROM users WHERE id = $1 LIMIT 1', [userId]);
-    const phone = users.length > 0 ? String(users[0].phone_number || '').trim() : '';
-    if (normalizePhone(phone) !== normalizePhone(syncPhone)) {
-      return { synced: false, skipped: true, reason: 'user_mismatch' };
-    }
+  const repo = String(env.OBSIDIAN_REPO || '').trim();
+  const syncPhone = String(env.OBSIDIAN_SYNC_PHONE || '').trim();
+  if (!repo || !syncPhone) {
+    return { synced: false, skipped: true, reason: 'missing_config' };
+  }
+
+  const users = await query('SELECT phone_number FROM users WHERE id = $1 LIMIT 1', [userId]);
+  const phone = users.length > 0 ? String(users[0].phone_number || '').trim() : '';
+  if (normalizePhone(phone) !== normalizePhone(syncPhone)) {
+    return { synced: false, skipped: true, reason: 'user_mismatch' };
   }
 
   const rows = await query(
@@ -164,7 +163,6 @@ async function syncObsidianVocab({
     [userId],
   );
 
-  const repo = String(env.OBSIDIAN_REPO || DEFAULT_REPO).trim();
   const branch = String(env.OBSIDIAN_BRANCH || DEFAULT_BRANCH).trim();
   const filePath = String(env.OBSIDIAN_VOCAB_PATH || DEFAULT_PATH).trim();
   const markdown = formatVocabMarkdown(rows);

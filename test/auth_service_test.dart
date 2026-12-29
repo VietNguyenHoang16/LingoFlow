@@ -12,13 +12,13 @@ void main() {
 
     expect(await auth.isLoggedIn(), isFalse);
 
-    await auth.saveSession('+84375098325', 1);
+    await auth.saveSession('+84912345678', 1);
     expect(await auth.isLoggedIn(), isFalse);
 
-    await auth.saveSession('+84375098325', 1, token: '');
+    await auth.saveSession('+84912345678', 1, token: '');
     expect(await auth.isLoggedIn(), isFalse);
 
-    await auth.saveSession('+84375098325', 1, token: 'abc123');
+    await auth.saveSession('+84912345678', 1, token: 'abc123');
     expect(await auth.isLoggedIn(), isTrue);
 
     final session = await auth.getSession();

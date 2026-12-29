@@ -73,9 +73,11 @@ async function ensureExampleSchema() {
         CREATE TABLE IF NOT EXISTS auth_tokens (
           token VARCHAR(64) PRIMARY KEY,
           user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          expires_at TIMESTAMP,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
       `);
+      await query('ALTER TABLE auth_tokens ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP');
       await query(`
         CREATE TABLE IF NOT EXISTS vocabulary_lists (
           id SERIAL PRIMARY KEY,
@@ -132,7 +134,10 @@ async function requireUserId(req) {
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   if (!token) throw new ApiError(401, 'UNAUTHENTICATED', 'Authentication is required.');
 
-  const rows = await query('SELECT user_id FROM auth_tokens WHERE token = $1 LIMIT 1', [token]);
+  const rows = await query(
+    'SELECT user_id FROM auth_tokens WHERE token = $1 AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) LIMIT 1',
+    [token],
+  );
   if (rows.length === 0) {
     throw new ApiError(401, 'UNAUTHENTICATED', 'The session has expired.');
   }

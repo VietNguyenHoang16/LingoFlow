@@ -256,7 +256,7 @@ class _AiApiSettingsSheetState extends State<AiApiSettingsSheet> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                 child: Text(
-                  'Tối đa 3 API, thử từ trên xuống khi tạo ví dụ. Key chỉ lưu trên thiết bị này.',
+                  'Tối đa 3 API, thử từ trên xuống khi tạo ví dụ. Key được ẩn an toàn trên máy chủ (chỉ hiện 4 ký tự cuối).',
                   style: TextStyle(
                     fontFamily: 'Be Vietnam Pro',
                     fontSize: 12,

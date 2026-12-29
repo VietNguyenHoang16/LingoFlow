@@ -9,9 +9,9 @@
 //
 // Mac dinh chi bao cao (dry-run). Them --apply de ghi vao DB.
 //
-// Tai khoan mac dinh: 0375098325. Dung --phone de doi.
-// VD: node scripts/fix_duplicate_examples.js
-//     node scripts/fix_duplicate_examples.js --apply --limit 200
+// Bat buoc truyen --phone <sdt> (hoac bien moi truong LINGOFLOW_PHONE).
+// VD: node scripts/fix_duplicate_examples.js --phone 0912345678
+//     node scripts/fix_duplicate_examples.js --phone 0912345678 --apply --limit 200
 const fs = require('fs');
 const path = require('path');
 const { Pool } = require('pg');
@@ -145,7 +145,11 @@ async function run() {
   const args = parseArgs(process.argv.slice(2));
   const apply = Boolean(args.apply);
   const limit = Number(args.limit) > 0 ? Number(args.limit) : 0;
-  const phone = phoneNumber(args.phone || '0375098325');
+  const rawPhone = args.phone || process.env.LINGOFLOW_PHONE || '';
+  if (!rawPhone) {
+    throw new Error('Thieu so dien thoai. Truyen --phone <sdt> hoac dat LINGOFLOW_PHONE.');
+  }
+  const phone = phoneNumber(rawPhone);
 
   const user = await findUser(phone);
   const words = await loadWords(user.id, limit);

@@ -12,7 +12,7 @@ import '../widgets/pwa_install_banner.dart';
 import 'login_page.dart';
 
 /// Phiên bản ứng dụng — đồng bộ với trường `version:` trong `pubspec.yaml`.
-const String kAppVersion = '1.1.0+2';
+const String kAppVersion = '1.2.0+3';
 
 String formatAppVersionLabel([String raw = kAppVersion]) {
   final parts = raw.split('+');
@@ -40,6 +40,7 @@ class _ProfilePageState extends State<ProfilePage> {
   String _phone = '';
   int _aiCount = 0;
   String _styleSummary = AiExampleStyle.defaults.summary;
+  bool _hasPassword = true;
   bool _isLoading = true;
 
   bool _isBackfilling = false;
@@ -64,12 +65,18 @@ class _ProfilePageState extends State<ProfilePage> {
     try {
       styleSummary = (await DatabaseService().getAiExampleStyle()).summary;
     } catch (_) {}
+    var hasPassword = true;
+    try {
+      hasPassword = await DatabaseService().getHasPassword();
+    } catch (_) {}
+    if (!mounted) return;
     setState(() {
       _selectedVoice = voice;
       _speechRate = rate;
       _phone = session?['phone'] ?? '';
       _aiCount = aiCount;
       _styleSummary = styleSummary;
+      _hasPassword = hasPassword;
       _isLoading = false;
     });
   }
@@ -162,6 +169,123 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+  Future<void> _openChangePasswordDialog() async {
+    final currentCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    String? dialogError;
+    bool saving = false;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(_hasPassword ? 'Đổi mật khẩu' : 'Đặt mật khẩu bảo vệ'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_hasPassword) ...[
+                  TextField(
+                    controller: currentCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Mật khẩu hiện tại',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                TextField(
+                  controller: newCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Mật khẩu / mã PIN mới (từ 4 ký tự)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: confirmCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Nhập lại mật khẩu mới',
+                  ),
+                ),
+                if (dialogError != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    dialogError!,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: Theme.of(ctx).colorScheme.error,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx, false),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final newPwd = newCtrl.text;
+                      if (newPwd.length < 4 || newPwd.length > 64) {
+                        setDialogState(() {
+                          dialogError = 'Mật khẩu cần từ 4 đến 64 ký tự.';
+                        });
+                        return;
+                      }
+                      if (newPwd != confirmCtrl.text) {
+                        setDialogState(() {
+                          dialogError = 'Mật khẩu nhập lại không khớp.';
+                        });
+                        return;
+                      }
+                      setDialogState(() {
+                        saving = true;
+                        dialogError = null;
+                      });
+                      try {
+                        await DatabaseService().changePassword(
+                          currentPassword: currentCtrl.text,
+                          newPassword: newPwd,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            dialogError =
+                                e.toString().replaceFirst('Exception: ', '');
+                          });
+                        }
+                      }
+                    },
+              child: Text(saving ? 'Đang lưu...' : 'Lưu'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    currentCtrl.dispose();
+    newCtrl.dispose();
+    confirmCtrl.dispose();
+
+    if (saved == true && mounted) {
+      setState(() => _hasPassword = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Đã lưu mật khẩu và thu hồi các phiên đăng nhập cũ!'),
+        ),
+      );
+    }
+  }
+
   Future<void> _logout() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -184,6 +308,9 @@ class _ProfilePageState extends State<ProfilePage> {
     );
 
     if (confirm == true) {
+      try {
+        await DatabaseService().logoutUser();
+      } catch (_) {}
       await _auth.clearSession();
       if (mounted) {
         Navigator.pushAndRemoveUntil(
@@ -309,6 +436,51 @@ class _ProfilePageState extends State<ProfilePage> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Security / Password card
+                _buildCard(
+                  theme: theme,
+                  isDark: isDark,
+                  child: InkWell(
+                    onTap: _openChangePasswordDialog,
+                    borderRadius: BorderRadius.circular(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _buildSectionTitle(
+                                _hasPassword ? 'Đổi mật khẩu / Mã PIN' : 'Đặt mật khẩu bảo vệ',
+                                Icons.lock_outline_rounded,
+                                theme,
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _hasPassword
+                              ? 'Tài khoản đã được khoá bằng mật khẩu. Bấm để đổi và thu hồi phiên khác.'
+                              : 'Chưa đặt mật khẩu — bấm để khoá tài khoản ngay.',
+                          style: TextStyle(
+                            fontFamily: 'Be Vietnam Pro',
+                            fontSize: 12,
+                            fontWeight: _hasPassword ? FontWeight.w400 : FontWeight.w600,
+                            color: _hasPassword
+                                ? theme.colorScheme.onSurfaceVariant
+                                : Colors.orange.shade700,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),

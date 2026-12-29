@@ -34,7 +34,7 @@ test('shouldSyncObsidian only triggers on vocab add/edit/delete mutations', () =
   assert.equal(shouldSyncObsidian('updateWordFavorite', null), false);
 });
 
-test('syncObsidianVocab skips when token missing or phone mismatches', async () => {
+test('syncObsidianVocab skips when token, config, or phone mismatches', async () => {
   const noToken = await syncObsidianVocab({
     query: async () => [],
     userId: 1,
@@ -43,10 +43,22 @@ test('syncObsidianVocab skips when token missing or phone mismatches', async () 
   assert.equal(noToken.skipped, true);
   assert.equal(noToken.reason, 'missing_token');
 
+  const noConfig = await syncObsidianVocab({
+    query: async () => [],
+    userId: 1,
+    env: { GITHUB_TOKEN: 'tok' },
+  });
+  assert.equal(noConfig.skipped, true);
+  assert.equal(noConfig.reason, 'missing_config');
+
   const wrongUser = await syncObsidianVocab({
     query: async () => [{ phone_number: '0999999999' }],
     userId: 2,
-    env: { GITHUB_TOKEN: 'tok', OBSIDIAN_SYNC_PHONE: '0375098325' },
+    env: {
+      GITHUB_TOKEN: 'tok',
+      OBSIDIAN_REPO: 'example/vault',
+      OBSIDIAN_SYNC_PHONE: '0912345678',
+    },
   });
   assert.equal(wrongUser.skipped, true);
   assert.equal(wrongUser.reason, 'user_mismatch');
@@ -56,14 +68,19 @@ test('syncObsidianVocab creates new file on 404 and skips PUT when unchanged', a
   const calls = [];
   const rows = [{ word: 'abandon', meaning: 'từ bỏ' }];
   const fakeQuery = async (sql) => {
-    if (sql.includes('FROM users')) return [{ phone_number: '+84375098325' }];
+    if (sql.includes('FROM users')) return [{ phone_number: '+84912345678' }];
     return rows;
+  };
+  const syncEnv = {
+    GITHUB_TOKEN: 'tok',
+    OBSIDIAN_REPO: 'example/vault',
+    OBSIDIAN_SYNC_PHONE: '0912345678',
   };
 
   const createRes = await syncObsidianVocab({
     query: fakeQuery,
     userId: 1,
-    env: { GITHUB_TOKEN: 'tok', OBSIDIAN_SYNC_PHONE: '0375098325' },
+    env: syncEnv,
     fetchImpl: async (url, init) => {
       calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : null });
       if (init.method === 'GET') {
@@ -84,7 +101,7 @@ test('syncObsidianVocab creates new file on 404 and skips PUT when unchanged', a
   const noopRes = await syncObsidianVocab({
     query: fakeQuery,
     userId: 1,
-    env: { GITHUB_TOKEN: 'tok', OBSIDIAN_SYNC_PHONE: '0375098325' },
+    env: syncEnv,
     fetchImpl: async (url, init) => {
       noopCalls.push(init.method);
       return {
