@@ -87,9 +87,7 @@ class DatabaseService {
     'deleteVocabularyWord',
     'updateVocabularyWord',
     'updateVocabularyWordDetails',
-    'deleteList',
     'updateWordFavorite',
-    'updateWordDifficult',
   };
 
   static const String _mobileApiBaseUrl = String.fromEnvironment(
@@ -233,25 +231,6 @@ class DatabaseService {
     final value = await _request<dynamic>('loginUser', data: {'phoneNumber': phoneNumber});
     if (value == null) return null;
     return Map<String, dynamic>.from(value as Map);
-  }
-
-  // ---- Lists ----
-  Future<List<Map<String, dynamic>>> getListsByCategory(int userId, String category) async {
-    final rows = await _request<List<dynamic>>('getListsByCategory', data: {'userId': userId, 'category': category});
-    return rows.map((row) => _mapDates(Map<String, dynamic>.from(row as Map))).toList();
-  }
-
-  Future<List<Map<String, dynamic>>> getAllLists(int userId) async {
-    final rows = await _request<List<dynamic>>('getAllLists', data: {'userId': userId});
-    return rows.map((row) => _mapDates(Map<String, dynamic>.from(row as Map))).toList();
-  }
-
-  Future<void> updateListProgress(int listId, int progress, int wordCount) async {
-    await _request<void>('updateListProgress', data: {'listId': listId, 'progress': progress, 'wordCount': wordCount});
-  }
-
-  Future<void> deleteList(int listId) async {
-    await _request<void>('deleteList', data: {'listId': listId});
   }
 
   // ---- Categories ----
@@ -539,10 +518,6 @@ class DatabaseService {
 
   Future<void> updateWordFavorite(int wordId, bool isFavorite) async {
     await _request<void>('updateWordFavorite', data: {'wordId': wordId, 'isFavorite': isFavorite});
-  }
-
-  Future<void> updateWordDifficult(int wordId, bool isDifficult) async {
-    await updateWordFavorite(wordId, isDifficult);
   }
 
   Future<void> deleteVocabularyWord(int wordId) async {

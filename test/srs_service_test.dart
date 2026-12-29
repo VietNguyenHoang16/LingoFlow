@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lingoflow/pages/profile_page.dart';
 import 'package:lingoflow/services/srs_service.dart';
 
 void main() {
@@ -187,6 +190,81 @@ void main() {
         srs.isDueForReview(DateTime.now().add(const Duration(days: 2))),
         isFalse,
       );
+    });
+  });
+
+  group('SrsService - chot moc 04:00 sang gio VN (tranh troi gio on)', () {
+    final srs = SrsService();
+
+    test('on luc 23:30 gio VN ngay 29/12 (+1d) -> 04:00 gio VN ngay 30/12', () {
+      // 23:30 VN (UTC+7) = 16:30 UTC ngay 29/12/2026
+      final lateNight = DateTime.utc(2026, 12, 29, 16, 30);
+      final r = srs.calculateNextReview(
+        quality: SrsService.qualityVague,
+        currentInterval: 0,
+        easeFactor: 2.5,
+        correctStreak: 0,
+        reviewCount: 0,
+        now: lateNight,
+      );
+
+      expect(r.newInterval, 1);
+      // 04:00 VN ngay 30/12 = 21:00 UTC ngay 29/12
+      expect(r.nextReviewDate.toUtc(), DateTime.utc(2026, 12, 29, 21, 0));
+    });
+
+    test('on khuya 01:30 gio VN ngay 30/12 (+1d) -> van hen 04:00 sang 30/12', () {
+      // 01:30 VN ngay 30/12 = 18:30 UTC ngay 29/12 (truoc moc 04:00 sang)
+      final pastMidnight = DateTime.utc(2026, 12, 29, 18, 30);
+      final due = SrsService.nextReviewAt4AmVn(1, now: pastMidnight);
+
+      expect(due.toUtc(), DateTime.utc(2026, 12, 29, 21, 0));
+      expect(due.toUtc().isAfter(pastMidnight), isTrue);
+    });
+
+    test('on som 04:05 gio VN ngay 30/12 (+1d) -> hen 04:00 sang 31/12', () {
+      // 04:05 VN ngay 30/12 = 21:05 UTC ngay 29/12 (da sang ngay hoc moi)
+      final earlyMorning = DateTime.utc(2026, 12, 29, 21, 5);
+      final due = SrsService.nextReviewAt4AmVn(1, now: earlyMorning);
+
+      expect(due.toUtc(), DateTime.utc(2026, 12, 30, 21, 0));
+    });
+  });
+
+  group('SrsService.timeUntilReview & kAppVersion tieng Viet co dau', () {
+    final srs = SrsService();
+    final now = DateTime.utc(2026, 12, 29, 10, 0);
+
+    test('tra ve chuoi tieng Viet co dau dung tung khoang thoi gian', () {
+      expect(srs.timeUntilReview(null, now: now), 'Từ mới');
+      expect(
+        srs.timeUntilReview(now.subtract(const Duration(seconds: 5)), now: now),
+        'Đến hạn ôn!',
+      );
+      expect(
+        srs.timeUntilReview(now.add(const Duration(minutes: 25)), now: now),
+        'Còn 25 phút',
+      );
+      expect(
+        srs.timeUntilReview(now.add(const Duration(hours: 6)), now: now),
+        'Còn 6 giờ',
+      );
+      expect(
+        srs.timeUntilReview(now.add(const Duration(hours: 30)), now: now),
+        'Ngày mai',
+      );
+      expect(
+        srs.timeUntilReview(now.add(const Duration(days: 5)), now: now),
+        'Sau 5 ngày',
+      );
+    });
+
+    test('kAppVersion khop voi version trong pubspec.yaml', () {
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      final match = RegExp(r'^version:\s*(\S+)', multiLine: true).firstMatch(pubspec);
+      expect(match, isNotNull);
+      expect(kAppVersion, match!.group(1));
+      expect(formatAppVersionLabel('1.1.0+2'), 'Phiên bản 1.1.0 (build 2)');
     });
   });
 }

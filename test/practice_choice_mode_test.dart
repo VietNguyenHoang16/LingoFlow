@@ -65,7 +65,6 @@ void main() {
           userId: 1,
           listName: 'Test',
           preloadedWords: words,
-          studyMode: true,
           initialMode: AnswerInputMode.typing,
         ),
       ),
@@ -110,7 +109,6 @@ void main() {
             userId: 1,
             listName: 'Test',
             preloadedWords: words,
-            studyMode: true,
           ),
         ),
       );
@@ -148,7 +146,7 @@ void main() {
     }, () => client);
   });
 
-  testWidgets('SRS mode: fallback wordIndex bo nhieu nghia + luu updateWordReview',
+  testWidgets('fallback wordIndex lấy bộ nhiễu nghĩa và không gọi updateWordReview',
       (tester) async {
     tester.view.physicalSize = const Size(430, 900);
     tester.view.devicePixelRatio = 1;
@@ -194,7 +192,6 @@ void main() {
             listId: 3,
             userId: 2,
             listName: 'Test',
-            studyMode: false,
           ),
         ),
       );
@@ -225,7 +222,7 @@ void main() {
       expect(find.text('Đúng rồi!'), findsOneWidget);
       expect(
         requests.where((r) => r['action'] == 'updateWordReview'),
-        isNotEmpty,
+        isEmpty,
       );
       expect(tester.takeException(), isNull);
     }, () => client);
@@ -260,7 +257,6 @@ void main() {
             userId: 1,
             listName: 'Test',
             preloadedWords: words,
-            studyMode: true,
           ),
         ),
       );
@@ -283,7 +279,7 @@ void main() {
     }, () => client);
   });
 
-  testWidgets('Luyện tập SRS: "Không biết" tính Hard (lastRating=3)',
+  testWidgets('Luyện tập: "Không biết" đưa từ vào hàng đợi ôn lại và không ghi SRS',
       (tester) async {
     tester.view.physicalSize = const Size(430, 900);
     tester.view.devicePixelRatio = 1;
@@ -295,13 +291,11 @@ void main() {
 
     final sessionWords = [
       _word(1, 'deploy', 'triển khai'),
-      _word(2, 'resilient', 'kiên cường'),
     ];
     final indexWords = [
       _word(10, 'alpha', 'nghĩa A'),
       _word(11, 'beta', 'nghĩa B'),
       _word(12, 'gamma', 'nghĩa C'),
-      _word(13, 'delta', 'nghĩa D'),
     ];
 
     final requests = <Map<String, dynamic>>[];
@@ -329,7 +323,6 @@ void main() {
             listId: 3,
             userId: 2,
             listName: 'Test',
-            studyMode: false,
           ),
         ),
       );
@@ -340,10 +333,15 @@ void main() {
       await tester.tap(find.text('Không biết'));
       await tester.pumpAndSettle();
 
-      final updates =
-          requests.where((r) => r['action'] == 'updateWordReview').toList();
-      expect(updates, isNotEmpty);
-      expect((updates.first['data'] as Map)['lastRating'], 3);
+      // Tiếp -> chưa kết thúc mà quay lại hỏi từ vừa bấm Không biết.
+      await tester.tap(find.text('Hoàn thành'));
+      await tester.pumpAndSettle();
+      expect(find.text('Đã học xong!'), findsNothing);
+      expect(find.text('deploy'), findsOneWidget);
+      expect(
+        requests.where((r) => r['action'] == 'updateWordReview'),
+        isEmpty,
+      );
       expect(tester.takeException(), isNull);
     }, () => client);
   });

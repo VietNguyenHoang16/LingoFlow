@@ -7,7 +7,7 @@ const xaiPath = path.resolve(__dirname, '../api/_lib/xai.js');
 const obsidianPath = path.resolve(__dirname, '../api/_lib/obsidianSync.js');
 const handlerPath = path.resolve(__dirname, '../api/lingoflow.js');
 
-function loadHandlerWithMockDb(queryImpl) {
+function loadHandlerWithMockDb(queryImpl, obsidianOverrides = {}) {
   delete require.cache[handlerPath];
   require.cache[dbPath] = {
     id: dbPath,
@@ -26,6 +26,7 @@ function loadHandlerWithMockDb(queryImpl) {
       shouldSyncObsidian: () => false,
       syncObsidianForUserSafe: async () => ({ synced: false }),
       syncObsidianVocab: async () => ({ synced: false }),
+      ...obsidianOverrides,
     },
   };
   const realXai = require(xaiPath);
@@ -232,4 +233,109 @@ test('handler maps invalid JSON, unknown action, and raw DB error safely', async
   const dbFail = await invoke(handler, { action: 'getVocabularyWords', data: {} });
   assert.equal(dbFail.statusCode, 500);
   assert.equal(dbFail.body.error, 'Internal server error.');
+});
+
+test('updateWordReview validates SRS payload and rejects malformed fields with 422', async () => {
+  let updateCall = null;
+  const handler = loadHandlerWithMockDb(async (sql, params) => {
+    return baseMock(sql, params, (s, p) => {
+      if (s.includes('UPDATE vocabulary_words') && s.includes('SET review_count')) {
+        updateCall = { sql: s, params: p };
+        return [];
+      }
+      return [];
+    });
+  });
+
+  const validPayload = {
+    wordId: 11,
+    reviewCount: 5,
+    correctStreak: 3,
+    easeFactor: 2.5,
+    intervalDays: 14,
+    nextReviewDate: '2027-01-12T21:00:00.000Z',
+    masteryLevel: 2,
+    lapseCount: 0,
+    lastRating: 4,
+  };
+
+  const ok = await invoke(handler, { action: 'updateWordReview', data: validPayload });
+  assert.equal(ok.statusCode, 200);
+  assert.ok(updateCall);
+  assert.ok(updateCall.params[4] instanceof Date);
+  assert.equal(updateCall.params[9], 11);
+  assert.equal(updateCall.params[10], 42);
+
+  for (const bad of [
+    { ...validPayload, wordId: 0 },
+    { ...validPayload, easeFactor: 0.5 },
+    { ...validPayload, easeFactor: 'NaN' },
+    { ...validPayload, intervalDays: -1 },
+    { ...validPayload, masteryLevel: 9 },
+    { ...validPayload, lastRating: 7 },
+    { ...validPayload, nextReviewDate: 'not-a-date' },
+    { ...validPayload, nextReviewDate: '' },
+  ]) {
+    const res = await invoke(handler, { action: 'updateWordReview', data: bad });
+    assert.equal(res.statusCode, 422);
+  }
+});
+
+test('Obsidian sync runs via waitUntil without blocking HTTP 200 response', async () => {
+  let resolveSync;
+  const pendingSync = new Promise((r) => {
+    resolveSync = r;
+  });
+  const waitedTasks = [];
+  const sym = Symbol.for('@vercel/request-context');
+  const prevCtx = globalThis[sym];
+  globalThis[sym] = {
+    get: () => ({
+      waitUntil: (task) => waitedTasks.push(task),
+    }),
+  };
+
+  try {
+    const handler = loadHandlerWithMockDb(
+      async (sql, params) => baseMock(sql, params, () => []),
+      {
+        shouldSyncObsidian: () => true,
+        syncObsidianForUserSafe: () => pendingSync,
+      },
+    );
+
+    const res = await invoke(handler, {
+      action: 'deleteVocabularyWord',
+      data: { wordId: 9 },
+    });
+    assert.equal(res.statusCode, 200);
+    assert.equal(waitedTasks.length, 1);
+    resolveSync({ synced: true });
+    await waitedTasks[0];
+  } finally {
+    if (prevCtx === undefined) delete globalThis[sym];
+    else globalThis[sym] = prevCtx;
+  }
+});
+
+test('removed legacy actions return 400 and mapWordRow omits is_difficult', async () => {
+  const handler = loadHandlerWithMockDb(async (sql, params) => {
+    return baseMock(sql, params, (s) => {
+      if (s.includes('FROM vocabulary_words vw')) {
+        return [{ id: 1, word: 'keen', meaning: 'sắc sảo', is_favorite: true }];
+      }
+      return [];
+    });
+  });
+
+  for (const legacyAction of ['getUserId', 'createList', 'updateWordDifficult', 'updateListProgress']) {
+    const res = await invoke(handler, { action: legacyAction, data: {} });
+    assert.equal(res.statusCode, 400);
+  }
+
+  const wordsRes = await invoke(handler, { action: 'getVocabularyWords', data: {} });
+  assert.equal(wordsRes.statusCode, 200);
+  assert.equal(wordsRes.body.data.length, 1);
+  assert.equal(wordsRes.body.data[0].is_favorite, true);
+  assert.equal('is_difficult' in wordsRes.body.data[0], false);
 });

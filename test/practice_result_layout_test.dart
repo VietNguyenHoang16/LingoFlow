@@ -67,7 +67,6 @@ void main() {
     WidgetTester tester, {
     required Size size,
     String typed = 'amendmant',
-    bool studyMode = false,
   }) async {
     await _loadFonts();
     SharedPreferences.setMockInitialValues({});
@@ -91,7 +90,6 @@ void main() {
           listId: 1,
           listName: 'Luyện tập thử',
           userId: 1,
-          studyMode: studyMode,
           preloadedWords: [_word()],
           initialMode: AnswerInputMode.typing,
         ),
@@ -126,7 +124,7 @@ void main() {
   });
 
   testWidgets('ket qua van gon tren man hinh nho (320x568)', (tester) async {
-    await answer(tester, size: const Size(320, 568), studyMode: true);
+    await answer(tester, size: const Size(320, 568));
 
     expect(find.text('amendment'), findsOneWidget);
     final btn = tester.getRect(find.widgetWithText(ElevatedButton, 'Hoàn thành'));

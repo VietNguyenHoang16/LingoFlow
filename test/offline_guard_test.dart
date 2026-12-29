@@ -135,7 +135,7 @@ void main() {
     );
   });
 
-  testWidgets('luyện tập mất mạng: câu trả lời không bị mất, chặn và thử lại', (
+  testWidgets('mở luyện tập khi mất mạng: báo cần kết nối và Thử lại tải được từ', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -148,11 +148,9 @@ void main() {
     );
 
     var offline = true;
-    final requests = <Map<String, dynamic>>[];
     final headers = {'content-type': 'application/json; charset=utf-8'};
     final client = MockClient((request) async {
       final body = jsonDecode(request.body) as Map<String, dynamic>;
-      requests.add(body);
       if (offline) {
         return http.Response(
           jsonEncode({'error': offlineMessage}),
@@ -160,40 +158,40 @@ void main() {
           headers: headers,
         );
       }
-      return http.Response(jsonEncode({'data': null}), 200, headers: headers);
+      if (body['action'] == 'getVocabularyWords') {
+        return http.Response(
+          jsonEncode({
+            'data': [dueWord()],
+          }),
+          200,
+          headers: headers,
+        );
+      }
+      return http.Response(jsonEncode({'data': []}), 200, headers: headers);
     });
 
     await http.runWithClient(() async {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light,
-          home: PracticePage(
+          home: const PracticePage(
             listId: 1,
             listName: 'Set',
             userId: 1,
-            studyMode: false,
-            preloadedWords: [dueWord()],
             initialMode: AnswerInputMode.typing,
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField), 'apple');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Mất kết nối mạng'), findsOneWidget);
+      expect(find.text('Cần kết nối mạng'), findsOneWidget);
 
       offline = false;
       await tester.tap(find.text('Thử lại'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Mất kết nối mạng'), findsNothing);
-      expect(
-        requests.where((r) => r['action'] == 'updateWordReview').length,
-        2,
-      );
+      expect(find.text('Cần kết nối mạng'), findsNothing);
+      expect(find.text('quả táo'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());

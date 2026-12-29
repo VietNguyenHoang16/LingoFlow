@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/database_service.dart';
-import '../services/srs_service.dart';
 import '../services/word_change_bus.dart';
 import '../services/tts_settings_service.dart';
 import '../widgets/favorite_button.dart';
@@ -12,7 +11,6 @@ import '../widgets/confetti_overlay.dart';
 import '../widgets/quick_meaning_edit.dart';
 import '../widgets/example_card.dart';
 import '../widgets/load_error_view.dart';
-import '../widgets/save_blocked_dialog.dart';
 import '../widgets/save_feedback.dart';
 import '../services/word_details_parser.dart';
 import '../services/meaning_choice_options.dart';
@@ -29,7 +27,6 @@ class PracticePage extends StatefulWidget {
   final String listName;
   final int userId;
   final String? category;
-  final bool studyMode;
   final List<Map<String, dynamic>>? preloadedWords;
 
   /// Che do tra loi luc mo man: mac dinh la "chon nghia" (nhin tu chon nghia).
@@ -40,7 +37,6 @@ class PracticePage extends StatefulWidget {
     this.listId = 0,
     required this.listName,
     required this.userId,
-    this.studyMode = true,
     this.initialMode = AnswerInputMode.choice,
     this.category,
     this.preloadedWords,
@@ -52,17 +48,11 @@ class PracticePage extends StatefulWidget {
 
 class _PracticePageState extends State<PracticePage> {
   final DatabaseService _db = DatabaseService();
-  final SrsService _srs = SrsService();
   List<Map<String, dynamic>> _words = [];
   bool _isLoading = true;
 
   /// Loi tai danh sach tu (khac null = khong co de luyen).
   Object? _loadError;
-
-  /// Số lượt ghi SRS đang chạy nền (có thể >1 nếu mạng chậm và người dùng đã
-  /// sang câu tiếp). Chỉ dùng để chặn thoát trang, KHÔNG chặn việc trả lời.
-  int _pendingSaves = 0;
-  bool get _isSavingGrade => _pendingSaves > 0;
 
   int _currentIndex = 0;
   int _score = 0;
@@ -70,9 +60,7 @@ class _PracticePageState extends State<PracticePage> {
   bool _isCompleted = false;
   bool _showConfetti = false;
   bool _showResult = false;
-  DateTime? _questionStartTime;
 
-  final List<Map<String, dynamic>> _sessionResults = [];
   final List<Map<String, dynamic>> _retryWords = [];
   bool _isPopping = false;
 
@@ -174,7 +162,6 @@ class _PracticePageState extends State<PracticePage> {
         _words = words;
         _isLoading = false;
         _loadError = null;
-        _questionStartTime = DateTime.now();
       });
       _focusSpellInputIfNeeded();
     } catch (e) {
@@ -199,7 +186,6 @@ class _PracticePageState extends State<PracticePage> {
       _showResult = false;
       _lastIsCorrect = null;
       _spellController.clear();
-      _questionStartTime = DateTime.now();
       _stopHintHold();
       _hintLevel = 0;
 
@@ -207,7 +193,7 @@ class _PracticePageState extends State<PracticePage> {
 
       if (_currentIndex < _words.length - 1) {
         _currentIndex++;
-      } else if (widget.studyMode && _retryWords.isNotEmpty) {
+      } else if (_retryWords.isNotEmpty) {
         _words = List<Map<String, dynamic>>.from(_retryWords);
         _words.shuffle(Random());
         _retryWords.clear();
@@ -215,12 +201,6 @@ class _PracticePageState extends State<PracticePage> {
       } else {
         _isCompleted = true;
         _showConfetti = true;
-        if (!widget.studyMode) {
-          unawaited(() async {
-            await _updateListProgress();
-            WordChangeBus().notifyChanged('practice-flush');
-          }());
-        }
       }
     });
     if (_isCompleted) {
@@ -231,61 +211,9 @@ class _PracticePageState extends State<PracticePage> {
     }
   }
 
-  Future<void> _updateListProgress() async {
-    try {
-      final words = await _db.getVocabularyWords(widget.listId);
-      final total = words.length;
-      final mastered = words.where((w) => (w['mastery_level'] ?? 0) >= 3).length;
-      final progress = total > 0 ? ((mastered / total) * 100).round() : 0;
-      await _db.updateListProgress(widget.listId, progress, total);
-    } catch (e) {
-      debugPrint('Failed to update set progress: $e');
-    }
-  }
-
-  /// Luu SRS cua cau vua tra loi, chi tra `true` khi server da ghi xong.
-  /// Mat mang -> hop thoai chan: khong tiep tuc de khong mat tien do am tham.
-  Future<bool> _saveReviewGrade(
-    Map<String, dynamic> word,
-    SrsResult result,
-    int quality,
-  ) async {
-    Future<void> write() => _db.updateWordReview(
-          wordId: word['id'] as int,
-          reviewCount: result.newReviewCount,
-          correctStreak: result.newCorrectStreak,
-          easeFactor: result.newEaseFactor,
-          intervalDays: result.newInterval,
-          nextReviewDate: result.nextReviewDate,
-          masteryLevel: result.newMasteryLevel,
-          lapseCount: result.newLapseCount,
-          lastRating: quality,
-        );
-
-    setState(() => _pendingSaves++);
-    try {
-      await write();
-      if (mounted) setState(() => _pendingSaves = (_pendingSaves - 1).clamp(0, 999));
-      return true;
-    } catch (e) {
-      debugPrint('Failed to save review update: $e');
-      if (!mounted) return false;
-      setState(() => _pendingSaves = (_pendingSaves - 1).clamp(0, 999));
-      return showSaveBlockedDialog(
-        context: context,
-        error: e,
-        message:
-            'Kết quả của "${(word['word'] ?? '').toString()}" chưa được lưu. '
-            'Kết nối lại rồi bấm "Thử lại" để không phải làm lại từ đầu.',
-        onRetry: write,
-        onExit: () => _popWithFlush(true),
-      );
-    }
-  }
-
   /// Guard _isPopping: chan double-pop khi Navigator dang locked.
   Future<void> _popWithFlush([bool result = false]) async {
-    if (_isPopping || _isSavingGrade) return;
+    if (_isPopping) return;
     _isPopping = true;
     WordChangeBus().notifyChanged('practice-flush');
     if (!mounted) return;
@@ -351,11 +279,10 @@ class _PracticePageState extends State<PracticePage> {
     _revealAnswer(isCorrect: options[selectedIndex].isCorrect);
   }
 
-  /// "Không biết" ở chế độ chọn nghĩa: lật thẻ hiện đáp án không cần chọn,
-  /// tính là Hard (studyMode: tính là sai -> lặp lại cuối).
+  /// "Không biết" ở chế độ chọn nghĩa: lật thẻ hiện đáp án ngay, tính là sai -> lặp lại cuối vòng.
   void _dontKnowChoice() {
     if (_words.isEmpty || _showResult) return;
-    _revealAnswer(isCorrect: false, forcedQuality: SrsService.qualityHard);
+    _revealAnswer(isCorrect: false);
   }
 
   void _checkSpell() {
@@ -368,67 +295,25 @@ class _PracticePageState extends State<PracticePage> {
     _revealAnswer(isCorrect: isCorrect);
   }
 
-  /// Chung cho cả 2 chế độ: hiện khung kết quả + chấm điểm
-  /// (studyMode: sai -> lặp lại cuối; SRS mode: lưu quality).
-  void _revealAnswer({required bool isCorrect, int? forcedQuality}) {
+  /// Chung cho cả 2 chế độ: hiện khung kết quả (sai -> lặp lại cuối vòng, không ghi SRS).
+  void _revealAnswer({required bool isCorrect}) {
     final word = _words[_currentIndex];
     final correct = word['word'];
     _lastIsCorrect = isCorrect;
 
-    if (widget.studyMode) {
-      if (!isCorrect) {
-        _retryWords.add(Map<String, dynamic>.from(word));
-      }
-      setState(() {
-        _showResult = true;
-        _totalAnswered++;
-        if (isCorrect) _score++;
-      });
-      // Đóng bàn phím khi hiện đáp án: khung đáp án chiếm trọn chiều cao màn
-      // hình từ trên xuống dưới (bàn phím mở làm nó bị bóp nhỏ, rất xấu).
-      _spellFocusNode.unfocus();
-      _speakAfterFrame(correct);
-      _scrollToTopAfterFrame();
-      return;
+    if (!isCorrect) {
+      _retryWords.add(Map<String, dynamic>.from(word));
     }
-
-    final responseTimeMs = _questionStartTime != null
-        ? DateTime.now().difference(_questionStartTime!).inMilliseconds
-        : 5000;
-
-    final quality = forcedQuality ??
-        _srs.practiceResultToQuality(isCorrect, responseTimeMs: responseTimeMs);
-    final oldMastery = word['mastery_level'] as int? ?? 0;
-
-    final result = _srs.calculateNextReview(
-      quality: quality,
-      currentInterval: word['interval_days'] as int? ?? 0,
-      easeFactor: ((word['ease_factor'] ?? 2.5) as num).toDouble(),
-      correctStreak: word['correct_streak'] as int? ?? 0,
-      reviewCount: word['review_count'] as int? ?? 0,
-      lapseCount: word['lapse_count'] as int? ?? 0,
-    );
-
-    // Hiện kết quả NGAY (không chờ mạng) để bấm tick là thấy phản hồi tức thì.
-    // SRS lưu ở nền; nếu lỗi mạng vẫn chặn tiến độ bằng hộp thoại như trước.
-    _sessionResults.add({
-      'word': correct,
-      'isCorrect': isCorrect,
-      'oldMastery': oldMastery,
-      'newMastery': result.newMasteryLevel,
-      'nextInterval': result.newInterval,
-    });
-
     setState(() {
       _showResult = true;
       _totalAnswered++;
       if (isCorrect) _score++;
     });
-    // Đóng bàn phím để khung đáp án dùng trọn chiều cao màn hình.
+    // Đóng bàn phím khi hiện đáp án: khung đáp án chiếm trọn chiều cao màn
+    // hình từ trên xuống dưới (bàn phím mở làm nó bị bóp nhỏ, rất xấu).
     _spellFocusNode.unfocus();
     _speakAfterFrame(correct);
     _scrollToTopAfterFrame();
-    unawaited(_saveReviewGrade(word, result, quality));
   }
 
   /// Đọc từ sau khi frame kết quả đã vẽ xong (TTS không làm chậm phản hồi).
@@ -458,9 +343,7 @@ class _PracticePageState extends State<PracticePage> {
       _lastIsCorrect = null;
       _spellController.clear();
       _words.shuffle(Random());
-      _sessionResults.clear();
       _retryWords.clear();
-      _questionStartTime = DateTime.now();
     });
     _focusSpellInputIfNeeded();
   }
@@ -776,7 +659,7 @@ class _PracticePageState extends State<PracticePage> {
                           size: 56, color: theme.colorScheme.onPrimary),
                       const SizedBox(height: 14),
                       Text(
-                        widget.studyMode ? 'Đã học xong!' : 'Hoàn thành luyện tập!',
+                        'Đã học xong!',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 26,
@@ -891,7 +774,6 @@ class _PracticePageState extends State<PracticePage> {
         minimum: const EdgeInsets.only(bottom: 8),
         child: Column(
           children: [
-            if (_isSavingGrade) const LinearProgressIndicator(minHeight: 2),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: ClipRRect(
@@ -1116,12 +998,6 @@ class _PracticePageState extends State<PracticePage> {
                               compact: compact,
                             ),
                           ),
-                        if (_showResult &&
-                            !widget.studyMode &&
-                            _sessionResults.isNotEmpty) ...[
-                          SizedBox(height: compact ? 8 : 10),
-                          _buildSrsFeedback(_sessionResults.last),
-                        ],
                         if (!_showResult) const Spacer(),
                         if (_showResult) ...[
                           SizedBox(
@@ -1365,10 +1241,6 @@ class _PracticePageState extends State<PracticePage> {
               compact: compact,
             ),
           ),
-          if (!widget.studyMode && _sessionResults.isNotEmpty) ...[
-            SizedBox(height: compact ? 8 : 10),
-            _buildSrsFeedback(_sessionResults.last),
-          ],
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
@@ -1588,52 +1460,6 @@ class _PracticePageState extends State<PracticePage> {
         ),
         ),
       ],
-    );
-  }
-
-  Widget _buildSrsFeedback(Map<String, dynamic> result) {
-    final theme = Theme.of(context);
-    final oldMastery = result['oldMastery'] as int;
-    final newMastery = result['newMastery'] as int;
-    final nextInterval = result['nextInterval'] as int;
-    final levelChanged = newMastery != oldMastery;
-
-    return Container(
-      margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: theme.colorScheme.primaryContainer.withAlpha(51)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.schedule, size: 18, color: theme.colorScheme.primary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  nextInterval <= 0
-                      ? 'Ôn lại hôm nay'
-                      : 'Ôn lại sau $nextInterval ngày',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: theme.colorScheme.primary),
-                ),
-                if (levelChanged)
-                  Text(
-                    '${SrsService.masteryName(oldMastery)} -> ${SrsService.masteryName(newMastery)}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: newMastery > oldMastery ? Colors.green : Colors.orange,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 

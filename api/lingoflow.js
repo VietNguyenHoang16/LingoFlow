@@ -178,6 +178,11 @@ function appendMeanings(existing, incoming) {
   return parts.join('; ');
 }
 
+const WORD_SELECT_COLS = `vw.id, vw.word, vw.pronunciation, vw.meaning, vw.full_details, vw.example_sentence, vw.example_translation, vw.example_target, vw.common_synonyms, vw.is_mastered, vw.is_favorite,
+                vw.review_count, vw.correct_streak, vw.ease_factor, vw.interval_days,
+                vw.next_review_date, vw.last_reviewed_at, vw.mastery_level, vw.lapse_count, vw.word_type, vw.topic_tag, vw.collocations,
+                vw.commonness, vw.word_level`;
+
 function mapWordRow(row) {
   return {
     id: asInt(row.id),
@@ -187,8 +192,6 @@ function mapWordRow(row) {
     full_details: row.full_details || '',
     is_mastered: Boolean(row.is_mastered),
     is_favorite: Boolean(row.is_favorite),
-    // Alias cho APK cu chua cap nhat (truong nay gio mang nghia yeu thich).
-    is_difficult: Boolean(row.is_favorite),
     review_count: asInt(row.review_count),
     correct_streak: asInt(row.correct_streak),
     ease_factor: Number(row.ease_factor ?? 2.5),
@@ -286,15 +289,11 @@ async function getUserAiExampleStyle(userId) {
 }
 
 // Tang len moi khi them migration trong ensureSchema, neu khong se bi gate bo qua.
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
 
-// Cột bắt buộc của mô hình 2 loại từ. Luôn kiểm tra (idempotent) vì DB cũ có
-// thể đã ở version mới nhất TRƯỚC khi 2 cột này tồn tại -> không thể chỉ dựa
-// vào version gate (lỗi "column vw.learning_mode does not exist").
 let requiredColumnsReady;
 async function ensureRequiredColumns() {
   if (requiredColumnsReady) return;
-  await addColumnIfNotExists('vocabulary_words', 'learning_mode', "VARCHAR(10) DEFAULT 'active'");
   await addColumnIfNotExists('vocabulary_words', 'collocations', 'TEXT');
   // v8: "tu kho" -> "yeu thich". Reset trang (user chon) roi bo cot cu.
   await addColumnIfNotExists('vocabulary_words', 'is_favorite', 'BOOLEAN DEFAULT FALSE');
@@ -382,7 +381,6 @@ async function ensureSchema() {
       await addColumnIfNotExists('vocabulary_words', 'example_translation', 'TEXT');
       await addColumnIfNotExists('vocabulary_words', 'example_target', 'VARCHAR(255)');
       await addColumnIfNotExists('vocabulary_words', 'common_synonyms', 'TEXT');
-      await addColumnIfNotExists('vocabulary_words', 'learning_mode', "VARCHAR(10) DEFAULT 'active'");
       await addColumnIfNotExists('vocabulary_words', 'collocations', 'TEXT');
       // v9: do thong dung (1-10) + trinh do CEFR (A1..C2). NULL = chua chon.
       await addColumnIfNotExists('vocabulary_words', 'commonness', 'INTEGER');
@@ -409,17 +407,19 @@ async function ensureSchema() {
       await addColumnIfNotExists('vocabulary_lists', 'progress', 'INTEGER DEFAULT 0');
       await addColumnIfNotExists('vocabulary_lists', 'last_practiced', 'TIMESTAMP');
 
-      // Index
+      // Indexes
       await query(`
         CREATE INDEX IF NOT EXISTS idx_vocabulary_lists_user_category
         ON vocabulary_lists(user_id, category)
       `);
-
-      // Mot lan (version 5 -> 6): dua toan bo tu ve "chua phan loai" de bat dau
-      // phan loai lai theo lo 20 tu (khong dung toi lich on da co).
-      await query(
-        `UPDATE vocabulary_words SET learning_mode = 'active' WHERE COALESCE(learning_mode, '') <> 'active'`,
-      );
+      await query(`
+        CREATE INDEX IF NOT EXISTS idx_vocabulary_words_list_next_review
+        ON vocabulary_words(list_id, next_review_date)
+      `);
+      await query(`
+        CREATE INDEX IF NOT EXISTS idx_auth_tokens_user_id
+        ON auth_tokens(user_id)
+      `);
 
       await query(
         'INSERT INTO schema_meta (id, version) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET version = $1',
@@ -459,11 +459,6 @@ async function handleAction(action, data) {
       }
     }
 
-    case 'getUserId': {
-      const rows = await query('SELECT id FROM users WHERE phone_number = $1', [data.phoneNumber]);
-      return rows.length === 0 ? null : asInt(rows[0].id);
-    }
-
     case 'loginUser': {
       const rows = await query('SELECT id FROM users WHERE phone_number = $1', [data.phoneNumber]);
       if (rows.length === 0) return null;
@@ -479,14 +474,6 @@ async function handleAction(action, data) {
     }
 
     // ---- Lists ----
-    case 'createList': {
-      const rows = await query(
-        'INSERT INTO vocabulary_lists (user_id, category, name) VALUES ($1, $2, $3) RETURNING id',
-        [data.userId, data.category, data.name],
-      );
-      return asInt(rows[0].id);
-    }
-
     // Van tra ve dung 1 dong (client cu khong phai sua), nhung so lieu duoc
     // dem tren toan bo tu cua user theo word_type - khong con list rieng.
     case 'getListsByCategory': {
@@ -539,14 +526,6 @@ async function handleAction(action, data) {
         dueCount: asInt(rows[0].due_count),
       }];
     }
-
-    case 'updateListProgress':
-      // listId client gui len co the la list cu -> cap nhat theo user.
-      await query(
-        'UPDATE vocabulary_lists SET progress = $1, word_count = $2, last_practiced = CURRENT_TIMESTAMP WHERE user_id = $3',
-        [data.progress, data.wordCount, data.userId],
-      );
-      return null;
 
     // Chi con 1 list/user: khong cho xoa de tranh mat toan bo tu.
     case 'deleteList':
@@ -1150,10 +1129,7 @@ async function handleAction(action, data) {
 
     case 'getVocabularyWords': {
       const rows = await query(
-        `SELECT vw.id, vw.word, vw.pronunciation, vw.meaning, vw.full_details, vw.example_sentence, vw.example_translation, vw.example_target, vw.common_synonyms, vw.is_mastered, vw.is_favorite,
-                vw.review_count, vw.correct_streak, vw.ease_factor, vw.interval_days,
-                vw.next_review_date, vw.last_reviewed_at, vw.mastery_level, vw.lapse_count, vw.word_type, vw.topic_tag, vw.collocations,
-                vw.commonness, vw.word_level
+        `SELECT ${WORD_SELECT_COLS}
          FROM vocabulary_words vw
          JOIN vocabulary_lists vl ON vw.list_id = vl.id
          WHERE vl.user_id = $1
@@ -1165,10 +1141,7 @@ async function handleAction(action, data) {
 
     case 'getWordsByCategory': {
       const rows = await query(
-        `SELECT vw.id, vw.word, vw.pronunciation, vw.meaning, vw.full_details, vw.example_sentence, vw.example_translation, vw.example_target, vw.common_synonyms, vw.is_mastered, vw.is_favorite,
-                vw.review_count, vw.correct_streak, vw.ease_factor, vw.interval_days,
-                vw.next_review_date, vw.last_reviewed_at, vw.mastery_level, vw.lapse_count, vw.word_type, vw.topic_tag, vw.collocations,
-                vw.commonness, vw.word_level,
+        `SELECT ${WORD_SELECT_COLS},
                 vl.id AS list_id
          FROM vocabulary_words vw
          JOIN vocabulary_lists vl ON vw.list_id = vl.id
@@ -1183,10 +1156,7 @@ async function handleAction(action, data) {
     case 'getRecentWords': {
       const limit = Math.min(Math.max(asInt(data.limit) || 20, 1), 100);
       const rows = await query(
-        `SELECT vw.id, vw.word, vw.pronunciation, vw.meaning, vw.full_details, vw.example_sentence, vw.example_translation, vw.example_target, vw.common_synonyms, vw.is_mastered, vw.is_favorite,
-                vw.review_count, vw.correct_streak, vw.ease_factor, vw.interval_days,
-                vw.next_review_date, vw.last_reviewed_at, vw.mastery_level, vw.lapse_count, vw.word_type, vw.topic_tag, vw.collocations,
-                vw.commonness, vw.word_level,
+        `SELECT ${WORD_SELECT_COLS},
                 vw.created_at,
                 vl.id AS list_id
          FROM vocabulary_words vw
@@ -1201,10 +1171,7 @@ async function handleAction(action, data) {
 
     case 'getFavoriteWords': {
       const rows = await query(
-        `SELECT vw.id, vw.word, vw.pronunciation, vw.meaning, vw.full_details, vw.example_sentence, vw.example_translation, vw.example_target, vw.common_synonyms, vw.is_mastered, vw.is_favorite,
-                vw.review_count, vw.correct_streak, vw.ease_factor, vw.interval_days,
-                vw.next_review_date, vw.last_reviewed_at, vw.mastery_level, vw.lapse_count, vw.word_type, vw.topic_tag, vw.collocations,
-                vw.commonness, vw.word_level,
+        `SELECT ${WORD_SELECT_COLS},
                 vw.created_at,
                 vl.id AS list_id
          FROM vocabulary_words vw
@@ -1218,10 +1185,7 @@ async function handleAction(action, data) {
 
     case 'getHardWords': {
       const rows = await query(
-        `SELECT vw.id, vw.word, vw.pronunciation, vw.meaning, vw.full_details, vw.example_sentence, vw.example_translation, vw.example_target, vw.common_synonyms, vw.is_mastered, vw.is_favorite,
-                vw.review_count, vw.correct_streak, vw.ease_factor, vw.interval_days,
-                vw.next_review_date, vw.last_reviewed_at, vw.mastery_level, vw.lapse_count, vw.word_type, vw.topic_tag, vw.collocations,
-                vw.commonness, vw.word_level,
+        `SELECT ${WORD_SELECT_COLS},
                 vw.last_rating, vw.created_at,
                 vl.id AS list_id
          FROM vocabulary_words vw
@@ -1264,9 +1228,8 @@ async function handleAction(action, data) {
         [data.pronunciation || '', data.wordId, data.userId]);
       return null;
 
-    case 'updateWordFavorite':
-    case 'updateWordDifficult': {
-      const isFavorite = data.isFavorite !== undefined ? Boolean(data.isFavorite) : Boolean(data.isDifficult);
+    case 'updateWordFavorite': {
+      const isFavorite = Boolean(data.isFavorite);
       await query(
         'UPDATE vocabulary_words SET is_favorite = $1 WHERE id = $2 AND list_id IN (SELECT id FROM vocabulary_lists WHERE user_id = $3)',
         [isFavorite, data.wordId, data.userId]);
@@ -1408,14 +1371,45 @@ async function handleAction(action, data) {
     }
 
     case 'updateWordReview': {
+      const wordId = asInt(data.wordId);
+      if (wordId <= 0) throw httpError(422, 'VALIDATION_ERROR', 'Thieu wordId hop le');
+      const reviewCount = asInt(data.reviewCount);
+      const correctStreak = asInt(data.correctStreak);
+      const intervalDays = asInt(data.intervalDays);
       const masteryLevel = asInt(data.masteryLevel);
+      const lapseCount = asInt(data.lapseCount);
+      const lastRating = asInt(data.lastRating);
+      const easeFactor = Number(data.easeFactor);
+      if (
+        reviewCount < 0 ||
+        correctStreak < 0 ||
+        lapseCount < 0 ||
+        intervalDays < 0 ||
+        intervalDays > 3650 ||
+        masteryLevel < 0 ||
+        masteryLevel > 3 ||
+        lastRating < 0 ||
+        lastRating > 5 ||
+        !Number.isFinite(easeFactor) ||
+        easeFactor < 1.3 ||
+        easeFactor > 5.0
+      ) {
+        throw httpError(422, 'VALIDATION_ERROR', 'Thong so SRS khong hop le');
+      }
+      if (!data.nextReviewDate) {
+        throw httpError(422, 'VALIDATION_ERROR', 'Thieu nextReviewDate');
+      }
+      const nextReviewDate = new Date(data.nextReviewDate);
+      if (Number.isNaN(nextReviewDate.getTime())) {
+        throw httpError(422, 'VALIDATION_ERROR', 'nextReviewDate khong hop le');
+      }
       await query(
         `UPDATE vocabulary_words
          SET review_count = $1, correct_streak = $2, ease_factor = $3, interval_days = $4,
              next_review_date = $5, last_reviewed_at = CURRENT_TIMESTAMP, mastery_level = $6,
              is_mastered = $7, lapse_count = $8, last_rating = $9
          WHERE id = $10 AND list_id IN (SELECT id FROM vocabulary_lists WHERE user_id = $11)`,
-        [data.reviewCount, data.correctStreak, data.easeFactor, data.intervalDays, new Date(data.nextReviewDate), masteryLevel, masteryLevel >= 3, asInt(data.lapseCount), asInt(data.lastRating), data.wordId, data.userId],
+        [reviewCount, correctStreak, easeFactor, intervalDays, nextReviewDate, masteryLevel, masteryLevel >= 3, lapseCount, lastRating, wordId, data.userId],
       );
       return null;
     }
@@ -1423,10 +1417,7 @@ async function handleAction(action, data) {
     // ---- Review ----
     case 'getWordsDueForReview': {
       const rows = await query(
-        `SELECT vw.id, vw.word, vw.pronunciation, vw.meaning, vw.full_details, vw.example_sentence, vw.example_translation, vw.example_target, vw.common_synonyms, vw.is_mastered, vw.is_favorite,
-                vw.review_count, vw.correct_streak, vw.ease_factor, vw.interval_days,
-                vw.next_review_date, vw.last_reviewed_at, vw.mastery_level, vw.lapse_count, vw.word_type, vw.topic_tag, vw.collocations,
-                vw.commonness, vw.word_level
+        `SELECT ${WORD_SELECT_COLS}
          FROM vocabulary_words vw
          JOIN vocabulary_lists vl ON vw.list_id = vl.id
          WHERE vl.user_id = $1 AND (vw.next_review_date IS NULL OR vw.next_review_date <= $2)
@@ -1439,10 +1430,7 @@ async function handleAction(action, data) {
 
     case 'getAllWordsDueForReview': {
       const rows = await query(
-        `SELECT vw.id, vw.word, vw.pronunciation, vw.meaning, vw.full_details, vw.example_sentence, vw.example_translation, vw.example_target, vw.common_synonyms, vw.is_mastered, vw.is_favorite,
-                vw.review_count, vw.correct_streak, vw.ease_factor, vw.interval_days,
-                vw.next_review_date, vw.last_reviewed_at, vw.mastery_level, vw.lapse_count, vw.word_type, vw.topic_tag, vw.collocations,
-                vw.commonness, vw.word_level,
+        `SELECT ${WORD_SELECT_COLS},
                 vl.id AS list_id
          FROM vocabulary_words vw
          JOIN vocabulary_lists vl ON vw.list_id = vl.id
@@ -1456,10 +1444,7 @@ async function handleAction(action, data) {
 
     case 'getWordsDueForReviewByCategory': {
       const rows = await query(
-        `SELECT vw.id, vw.word, vw.pronunciation, vw.meaning, vw.full_details, vw.example_sentence, vw.example_translation, vw.example_target, vw.common_synonyms, vw.is_mastered, vw.is_favorite,
-                vw.review_count, vw.correct_streak, vw.ease_factor, vw.interval_days,
-                vw.next_review_date, vw.last_reviewed_at, vw.mastery_level, vw.lapse_count, vw.word_type, vw.topic_tag, vw.collocations,
-                vw.commonness, vw.word_level,
+        `SELECT ${WORD_SELECT_COLS},
                 vl.id AS list_id
          FROM vocabulary_words vw
          JOIN vocabulary_lists vl ON vw.list_id = vl.id
@@ -1476,10 +1461,7 @@ async function handleAction(action, data) {
       // ON tap cau truc: lay cac tu co 'grammar' trong word_type (bao gom tu lai loai
       // nhu 'noun,grammar' - nhung tu nay da bi loai khoi on tap tu vung).
       const rows = await query(
-        `SELECT vw.id, vw.word, vw.pronunciation, vw.meaning, vw.full_details, vw.example_sentence, vw.example_translation, vw.example_target, vw.common_synonyms, vw.is_mastered, vw.is_favorite,
-                vw.review_count, vw.correct_streak, vw.ease_factor, vw.interval_days,
-                vw.next_review_date, vw.last_reviewed_at, vw.mastery_level, vw.lapse_count, vw.word_type, vw.topic_tag, vw.collocations,
-                vw.commonness, vw.word_level,
+        `SELECT ${WORD_SELECT_COLS},
                 vl.id AS list_id
          FROM vocabulary_words vw
          JOIN vocabulary_lists vl ON vw.list_id = vl.id
@@ -1651,10 +1633,7 @@ async function handleAction(action, data) {
       const q = String(data.query || '').trim().toLowerCase();
       if (!q) return [];
       const rows = await query(
-        `SELECT vw.id, vw.word, vw.pronunciation, vw.meaning, vw.full_details, vw.example_sentence, vw.example_translation, vw.example_target, vw.common_synonyms, vw.is_mastered, vw.is_favorite,
-                vw.review_count, vw.correct_streak, vw.ease_factor, vw.interval_days,
-                vw.next_review_date, vw.last_reviewed_at, vw.mastery_level, vw.lapse_count, vw.word_type, vw.topic_tag, vw.collocations,
-                vw.commonness, vw.word_level,
+        `SELECT ${WORD_SELECT_COLS},
                 vw.created_at, vl.id AS list_id
          FROM vocabulary_words vw
          JOIN vocabulary_lists vl ON vw.list_id = vl.id
@@ -1784,6 +1763,19 @@ async function handleAction(action, data) {
 }
 
 const PUBLIC_ACTIONS = new Set(['init', 'registerUser', 'loginUser']);
+const VERCEL_REQ_CTX_SYMBOL = Symbol.for('@vercel/request-context');
+
+function runInBackground(promise) {
+  const task = Promise.resolve(promise).catch((err) => {
+    console.error('Background task error:', err);
+  });
+  const ctxHolder = globalThis[VERCEL_REQ_CTX_SYMBOL];
+  const ctx = ctxHolder && typeof ctxHolder.get === 'function' ? ctxHolder.get() : null;
+  if (ctx && typeof ctx.waitUntil === 'function') {
+    ctx.waitUntil(task);
+  }
+  return task;
+}
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -1822,7 +1814,7 @@ module.exports = async function handler(req, res) {
 
     const result = await handleAction(payload.action, data);
     if (shouldSyncObsidian(payload.action, result)) {
-      await syncObsidianForUserSafe({ query, userId: data.userId });
+      runInBackground(syncObsidianForUserSafe({ query, userId: data.userId }));
     }
     res.status(200).json({ data: result });
   } catch (error) {

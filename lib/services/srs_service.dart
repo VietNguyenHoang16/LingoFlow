@@ -50,8 +50,30 @@ class SrsService {
   static const int hardMaxInterval = 14;  // Hard (interval>=2): trần 14 ngày
   static const int hardLapseThreshold = 14; // Hard trên từ >=14d thì +1 lapse
 
+  /// Offset giờ Việt Nam (UTC+7) và mốc bắt đầu ngày học (04:00 sáng).
+  static const Duration vnUtcOffset = Duration(hours: 7);
+  static const int studyDayRolloverHour = 4;
+
   /// Kiểm tra từ có phải là Leech không
   static bool isLeech(int lapseCount) => lapseCount >= leechThreshold;
+
+  /// Tính mốc đến hạn lúc 04:00 sáng giờ VN sau [intervalDays] ngày học
+  /// để giờ ôn không bị trôi muộn dần khi học khuya hoặc qua nửa đêm.
+  static DateTime nextReviewAt4AmVn(int intervalDays, {DateTime? now}) {
+    final base = now ?? DateTime.now();
+    if (intervalDays <= 0) return base;
+    final vnStudyClock = base
+        .toUtc()
+        .add(vnUtcOffset)
+        .subtract(const Duration(hours: studyDayRolloverHour));
+    final dueVnWall = DateTime.utc(
+      vnStudyClock.year,
+      vnStudyClock.month,
+      vnStudyClock.day + intervalDays,
+      studyDayRolloverHour,
+    );
+    return dueVnWall.subtract(vnUtcOffset).toLocal();
+  }
 
   /// Tên hiển thị cho mastery levels (tiếng Việt, dùng chung toàn app)
   static String masteryName(int level) {
@@ -83,6 +105,7 @@ class SrsService {
     required int correctStreak,
     required int reviewCount,
     int lapseCount = 0,
+    DateTime? now,
   }) {
     double newEaseFactor = easeFactor;
     int newInterval;
@@ -149,8 +172,8 @@ class SrsService {
     // Tính mastery level
     int newMasteryLevel = determineMasteryLevel(newInterval, newStreak);
 
-    // Tính ngày ôn tiếp theo
-    DateTime nextReview = DateTime.now().add(Duration(days: newInterval));
+    // Chốt mốc ôn về 04:00 sáng giờ VN của ngày đến hạn (tránh trôi giờ ôn).
+    final DateTime nextReview = nextReviewAt4AmVn(newInterval, now: now);
 
     return SrsResult(
       newInterval: newInterval,
@@ -194,31 +217,18 @@ class SrsService {
     return masteryLearning;
   }
 
-  /// Chuyển đổi kết quả practice (đúng/sai) thành quality score
-  ///
-  /// [isCorrect]: user trả lời đúng hay sai
-  /// [responseTimeMs]: thời gian trả lời (ms), dùng để phân biệt Hard vs Good vs Easy
-  int practiceResultToQuality(bool isCorrect, {int responseTimeMs = 5000}) {
-    if (!isCorrect) return qualityVague;
+  /// Tính thời gian còn lại trước khi cần ôn, dạng tiếng Việt
+  String timeUntilReview(DateTime? nextReviewDate, {DateTime? now}) {
+    if (nextReviewDate == null) return 'Từ mới';
 
-    // Dựa trên thời gian phản hồi
-    if (responseTimeMs < 3000) return qualityEasy;    // < 3 giây: Easy
-    if (responseTimeMs < 8000) return qualityGood;     // < 8 giây: Good
-    return qualityHard;                                 // > 8 giây: Hard
-  }
+    final current = now ?? DateTime.now();
+    final diff = nextReviewDate.difference(current);
 
-  /// Tính thời gian còn lại trước khi cần ôn, dạng text
-  String timeUntilReview(DateTime? nextReviewDate) {
-    if (nextReviewDate == null) return 'New';
-
-    final now = DateTime.now();
-    final diff = nextReviewDate.difference(now);
-
-    if (diff.isNegative) return 'Due now!';
-    if (diff.inMinutes < 60) return 'Due in ${diff.inMinutes}m';
-    if (diff.inHours < 24) return 'Due in ${diff.inHours}h';
-    if (diff.inDays == 1) return 'Due tomorrow';
-    return 'In ${diff.inDays} days';
+    if (diff.isNegative) return 'Đến hạn ôn!';
+    if (diff.inMinutes < 60) return 'Còn ${diff.inMinutes} phút';
+    if (diff.inHours < 24) return 'Còn ${diff.inHours} giờ';
+    if (diff.inDays == 1) return 'Ngày mai';
+    return 'Sau ${diff.inDays} ngày';
   }
 
   /// Kiểm tra xem từ có cần ôn hôm nay không

@@ -11,6 +11,17 @@ import '../widgets/ai_example_style_sheet.dart';
 import '../widgets/pwa_install_banner.dart';
 import 'login_page.dart';
 
+/// Phiên bản ứng dụng — đồng bộ với trường `version:` trong `pubspec.yaml`.
+const String kAppVersion = '1.1.0+2';
+
+String formatAppVersionLabel([String raw = kAppVersion]) {
+  final parts = raw.split('+');
+  if (parts.length == 2 && parts[1].isNotEmpty) {
+    return 'Phiên bản ${parts[0]} (build ${parts[1]})';
+  }
+  return 'Phiên bản $raw';
+}
+
 class ProfilePage extends StatefulWidget {
   final int userId;
 
@@ -97,12 +108,12 @@ class _ProfilePageState extends State<ProfilePage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content:
-                Text('Cap nhat ${res.updated} tu, khong tim thay ${res.notFound} tu')));
+                Text('Cập nhật ${res.updated} từ, không tìm thấy ${res.notFound} từ')));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Loi: $e')));
+            .showSnackBar(SnackBar(content: Text('Lỗi: $e')));
       }
     } finally {
       if (mounted) setState(() => _isBackfilling = false);
@@ -124,7 +135,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Giong: ${voice.name}')),
+        SnackBar(content: Text('Giọng: ${voice.name}')),
       );
     }
   }
@@ -144,7 +155,7 @@ class _ProfilePageState extends State<ProfilePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content:
-              Text('Toc do: ${rate.toStringAsFixed(2)}x'),
+              Text('Tốc độ: ${rate.toStringAsFixed(2)}x'),
           duration: const Duration(seconds: 1),
         ),
       );
@@ -155,18 +166,18 @@ class _ProfilePageState extends State<ProfilePage> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Dang xuat?'),
-        content: const Text('Ban co chac muon dang xuat khong?'),
+        title: const Text('Đăng xuất?'),
+        content: const Text('Bạn có chắc muốn đăng xuất không?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Huy'),
+            child: const Text('Hủy'),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: TextButton.styleFrom(
                 foregroundColor: Colors.red),
-            child: const Text('Dang xuat'),
+            child: const Text('Đăng xuất'),
           ),
         ],
       ),
@@ -204,7 +215,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 color: theme.colorScheme.onSurface),
             onPressed: () => Navigator.pop(context),
           ),
-          title: const Text('Ho so'),
+          title: const Text('Cài đặt'),
         ),
         body: Center(
           child: CircularProgressIndicator(
@@ -233,7 +244,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   )
                 : null,
             title: Text(
-              'Settings',
+              'Cài đặt',
               style: TextStyle(
                 fontFamily: 'Plus Jakarta Sans',
                 fontWeight: FontWeight.w800,
@@ -287,7 +298,7 @@ class _ProfilePageState extends State<ProfilePage> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'User ID: ${widget.userId}',
+                              'ID người dùng: ${widget.userId}',
                               style: TextStyle(
                                 fontFamily: 'Be Vietnam Pro',
                                 fontSize: 12,
@@ -357,10 +368,10 @@ class _ProfilePageState extends State<ProfilePage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildSectionTitle('Ung dung', Icons.install_mobile_rounded, theme),
+                        _buildSectionTitle('Ứng dụng', Icons.install_mobile_rounded, theme),
                         const SizedBox(height: 4),
                         Text(
-                          'Cai VocabPro nhu app de mo nhanh va toan man hinh',
+                          'Cài VocabPro như ứng dụng để mở nhanh và toàn màn hình',
                           style: TextStyle(
                             fontFamily: 'Be Vietnam Pro',
                             fontSize: 12,
@@ -382,12 +393,12 @@ class _ProfilePageState extends State<ProfilePage> {
                     crossAxisAlignment:
                         CrossAxisAlignment.start,
                     children: [
-                      _buildSectionTitle('Giong doc',
+                      _buildSectionTitle('Giọng đọc',
                           Icons.record_voice_over_rounded,
                           theme),
                       const SizedBox(height: 4),
                       Text(
-                        'Chon giong doc cho toan bo app',
+                        'Chọn giọng đọc cho toàn bộ ứng dụng',
                         style: TextStyle(
                           fontFamily: 'Be Vietnam Pro',
                           fontSize: 12,
@@ -501,7 +512,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     crossAxisAlignment:
                         CrossAxisAlignment.start,
                     children: [
-                      _buildSectionTitle('Toc do doc',
+                      _buildSectionTitle('Tốc độ đọc',
                           Icons.speed_rounded, theme),
                       const SizedBox(height: 16),
                       Row(
@@ -638,11 +649,11 @@ class _ProfilePageState extends State<ProfilePage> {
                     crossAxisAlignment:
                         CrossAxisAlignment.start,
                     children: [
-                      _buildSectionTitle('Du lieu',
+                      _buildSectionTitle('Dữ liệu',
                           Icons.graphic_eq_rounded, theme),
                       const SizedBox(height: 4),
                       Text(
-                        'Tu dong dien phien am IPA cho tu con thieu',
+                        'Tự động điền phiên âm IPA cho từ còn thiếu',
                         style: TextStyle(
                           fontFamily: 'Be Vietnam Pro',
                           fontSize: 12,
@@ -668,8 +679,8 @@ class _ProfilePageState extends State<ProfilePage> {
                                   size: 18),
                           label: Text(
                             _isBackfilling
-                                ? 'Dang cap nhat...'
-                                : 'Cap nhat phien am',
+                                ? 'Đang cập nhật...'
+                                : 'Cập nhật phiên âm',
                             style: const TextStyle(
                               fontFamily: 'Plus Jakarta Sans',
                               fontWeight: FontWeight.w700,
@@ -707,7 +718,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     icon: const Icon(Icons.logout_rounded,
                         color: Colors.red, size: 18),
                     label: const Text(
-                      'Dang xuat',
+                      'Đăng xuất',
                       style: TextStyle(
                         fontFamily: 'Plus Jakarta Sans',
                         color: Colors.red,
@@ -722,6 +733,17 @@ class _ProfilePageState extends State<ProfilePage> {
                       shape: RoundedRectangleBorder(
                           borderRadius:
                               BorderRadius.circular(16)),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Center(
+                  child: Text(
+                    formatAppVersionLabel(),
+                    style: TextStyle(
+                      fontFamily: 'Be Vietnam Pro',
+                      fontSize: 12,
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ),

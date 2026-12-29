@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -65,7 +64,6 @@ void main() {
           userId: 1,
           listName: 'Test',
           preloadedWords: words,
-          studyMode: true,
           initialMode: AnswerInputMode.typing,
         ),
       ),
@@ -90,7 +88,7 @@ void main() {
     expect(find.text('Sai rồi'), findsNothing);
   });
 
-  testWidgets('tick xong: kết quả hiện trước khi lưu SRS xong (không chờ mạng)',
+  testWidgets('trả lời sai lặp lại cuối vòng và không ghi updateWordReview',
       (tester) async {
     tester.view.physicalSize = const Size(430, 900);
     tester.view.devicePixelRatio = 1;
@@ -100,19 +98,16 @@ void main() {
       (call) async => 1,
     );
 
-    final saveGate = Completer<http.Response>();
-
+    final requests = <Map<String, dynamic>>[];
     final client = MockClient((request) async {
       final body = jsonDecode(request.body) as Map<String, dynamic>;
-      switch (body['action']) {
-        case 'getVocabularyWords':
-          return http.Response(
-            jsonEncode({'data': [_word(1, 'deploy', 'triển khai')]}),
-            200,
-            headers: {'content-type': 'application/json; charset=utf-8'},
-          );
-        case 'updateWordReview':
-          return saveGate.future;
+      requests.add(body);
+      if (body['action'] == 'getVocabularyWords') {
+        return http.Response(
+          jsonEncode({'data': [_word(1, 'deploy', 'triển khai')]}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
       }
       return http.Response('{"data":null}', 200);
     });
@@ -125,22 +120,32 @@ void main() {
             listId: 3,
             userId: 1,
             listName: 'Test',
-            studyMode: false,
             initialMode: AnswerInputMode.typing,
           ),
         ),
       );
       await tester.pumpAndSettle();
 
+      // Lượt 1 gõ sai -> từ quay lại vòng ôn tiếp theo.
+      await tester.enterText(find.byType(TextField, skipOffstage: false), 'wrong');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(find.text('Sai rồi'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Đã học xong!'), findsNothing);
+
+      // Lượt 2 gõ đúng -> hoàn thành phiên, không hề ghi SRS.
       await tester.enterText(find.byType(TextField, skipOffstage: false), 'deploy');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
-
-      // Server chưa trả lời nhưng kết quả đã hiện -> bấm tick không bị khựng.
       expect(find.text('Đúng rồi!'), findsOneWidget);
 
-      saveGate.complete(http.Response('{"data":null}', 200));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
+      expect(find.text('Đã học xong!'), findsOneWidget);
+      expect(requests.where((r) => r['action'] == 'updateWordReview'), isEmpty);
     }, () => client);
   });
 }
