@@ -15,9 +15,16 @@ Link tải nhanh:
 
 ## Thông tin bản phát hành
 
-- Kích thước: `21,183,484 bytes` (20.20 MB)
-- SHA256: `D16F0438E18BB0EB23D7B086AD2AF24635CF7D1CEFEDFC9CCB4DF5020E171A04`
-- Ngày build: `29/12/2026` — bản mới nhất:
+- Kích thước: `21,183,488 bytes` (20.20 MB)
+- SHA256: `0AC84AE3033699BD4BB1DDD758DDA0E95E3CDA6D0213CBE49B3D0C4B91E56E07`
+- Ngày build: `30/12/2026` — bản mới nhất:
+  - **Khoá bảo mật tài khoản & ẩn API key AI (v1.2.0+3)** — bắt buộc **Mật khẩu /
+    Mã PIN** (hash `scrypt`, tự khoá 15 phút khi nhập sai 5 lần liên tiếp, hạn token
+    90 ngày, đăng xuất xoá thật token trên máy chủ). Tài khoản cũ có thể đặt mật khẩu
+    ngay trong **Cài đặt → Đặt mật khẩu bảo vệ** (hoặc ở lần đăng nhập đầu tiên) để
+    thu hồi toàn bộ phiên cũ. API `getAiConfigs`/`saveAiConfigs` ẩn hoàn toàn `apiKey`
+    (`••••••••xxxx`, chặn đổi Base URL để trục lợi key cũ). Gỡ bỏ toàn bộ SĐT/repo
+    cứng khỏi mã nguồn, chuyển sang biến môi trường mã hoá trên Vercel.
   - **Tối ưu hiệu năng, SRS & dọn code thừa (v1.1.0+2)** — chốt ngày ôn tiếp theo
     về **04:00 sáng giờ VN** (hết trôi giờ ôn khi học muộn/qua nửa đêm); đẩy đồng bộ
     Obsidian sang chạy nền (`waitUntil`) để thêm/sửa/xoá từ phản hồi tức thì;
@@ -277,7 +284,7 @@ Link tải nhanh:
      nghĩa/phân loại, sửa từ trong Ôn tập, tìm kiếm toàn bộ từ, thẻ học hiển thị
      trọn vẹn ví dụ dài, và TTS trên iPad Safari tự phục hồi sau khi chuyển app.
 - Yêu cầu: Android 7.0 (API 24) trở lên, CPU arm64-v8a
-- Version: `1.1.0` (versionCode 2)
+- Version: `1.2.0` (versionCode 3)
 - Chữ ký: debug keystore (cùng khoá với các bản trước) nên cài đè trực tiếp, không cần gỡ app cũ
 
 ## Cách cài
