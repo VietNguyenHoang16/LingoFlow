@@ -86,6 +86,7 @@ async function fetchGitHubFile({ repo, branch, filePath, token, fetchImpl }) {
   const url = `https://api.github.com/repos/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`;
   const res = await fetchImpl(url, {
     method: 'GET',
+    cache: 'no-store',
     headers: githubHeaders(token),
     signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
   });
@@ -133,6 +134,7 @@ async function syncObsidianVocab({
   userId,
   fetchImpl = globalThis.fetch,
   env = process.env,
+  batch = false,
 }) {
   const token = String(env.GITHUB_TOKEN || '').trim();
   if (!token) {
@@ -154,21 +156,28 @@ async function syncObsidianVocab({
     return { synced: false, skipped: true, reason: 'user_mismatch' };
   }
 
-  const rows = await query(
-    `SELECT vw.word, vw.meaning
-     FROM vocabulary_words vw
-     JOIN vocabulary_lists vl ON vw.list_id = vl.id
-     WHERE vl.user_id = $1
-     ORDER BY vw.created_at DESC, vw.id DESC`,
-    [userId],
-  );
+  const exportNow = () => exportLatest({ query, userId, fetchImpl, env, repo, token });
+  return batch ? enqueue(userId, exportNow) : exportNow();
+}
 
+async function exportLatest({ query, userId, fetchImpl, env, repo, token }) {
   const branch = String(env.OBSIDIAN_BRANCH || DEFAULT_BRANCH).trim();
   const filePath = String(env.OBSIDIAN_VOCAB_PATH || DEFAULT_PATH).trim();
-  const markdown = formatVocabMarkdown(rows);
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
     const current = await fetchGitHubFile({ repo, branch, filePath, token, fetchImpl });
+    // Bind the DB snapshot to the GitHub version observed BEFORE reading it.
+    // A competing write invalidates that SHA. Never reuse rows on retry.
+    if (current.exists && !current.sha) throw new Error('Missing GitHub file SHA');
+    const rows = await query(
+      `SELECT vw.word, vw.meaning
+       FROM vocabulary_words vw
+       JOIN vocabulary_lists vl ON vw.list_id = vl.id
+       WHERE vl.user_id = $1
+       ORDER BY vw.created_at DESC, vw.id DESC`,
+      [userId],
+    );
+    const markdown = formatVocabMarkdown(rows);
     if (current.exists && current.content === markdown) {
       return {
         synced: false,
@@ -195,7 +204,8 @@ async function syncObsidianVocab({
         path: filePath,
       };
     }
-    if (putRes.status === 409 && attempt === 0) {
+    // Concurrent creation can return 422 when the file now requires a SHA.
+    if (attempt < 2 && (putRes.status === 409 || (!current.exists && putRes.status === 422))) {
       continue;
     }
     const errText = await putRes.text().catch(() => '');
@@ -205,9 +215,27 @@ async function syncObsidianVocab({
   return { synced: false, skipped: true, reason: 'conflict' };
 }
 
+// Fixed window, not a resettable timer: continuous edits cannot starve the
+// export or keep extending the first request's background lifetime.
+// Each Vercel instance has its own map. Cross-instance safety relies on SHA.
+const pending = new Map();
+const BATCH_MS = 11000;
+
+function enqueue(userId, exportNow) {
+  const key = String(userId);
+  if (pending.has(key)) return pending.get(key);
+  const task = new Promise(resolve => setTimeout(resolve, BATCH_MS)).then(() => {
+    // Detach BEFORE the first read. Edits during export need a new batch.
+    pending.delete(key);
+    return exportNow();
+  });
+  pending.set(key, task);
+  return task;
+}
+
 async function syncObsidianForUserSafe(opts) {
   try {
-    return await syncObsidianVocab(opts);
+    return await syncObsidianVocab({ ...opts, batch: true });
   } catch (error) {
     console.error('Obsidian vocab sync failed:', error);
     return { synced: false, error: error.message || 'sync_failed' };
