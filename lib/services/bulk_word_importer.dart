@@ -275,15 +275,12 @@ class BulkWordImporter {
     return word.trim();
   }
 
-  /// Tách nhóm từ đồng nghĩa viết trên cùng một dòng: `verbose/wordy`,
-  /// `verbose = wordy`, `verbose / wordy / long-winded`. Từ đầu là từ chính,
-  /// các từ còn lại vào `common_synonyms` (tối đa 3). Trả về đúng 1 phần tử
-  /// khi dòng không phải nhóm (hoặc không nên tách, vd `24/7`).
+  /// Dấu = gộp từ đồng nghĩa. Dấu / giữ nguyên các vế để sinh ví dụ riêng.
   List<String> _splitGroup(String raw) {
     final text = raw.trim();
     if (text.isEmpty) return const [];
     final parts = text
-        .split(RegExp(r'\s*[=/]\s*'))
+        .split('=')
         .map((p) => p.trim())
         .where((p) => p.isNotEmpty)
         .toList();
@@ -301,6 +298,8 @@ class BulkWordImporter {
     }
     return [head, ...extras];
   }
+
+  static final _slashGroup = RegExp(r'\s+[/／]\s+|[A-Za-z]\s*[/／]\s*[A-Za-z]');
 
   /// Một vế chỉ gồm chữ cái, khoảng trắng, gạch nối, nháy đơn.
   static bool _isWordLike(String value) {
@@ -439,7 +438,10 @@ class BulkWordImporter {
     // Dòng thủ công giữ nguyên input người dùng gõ, không gộp.
     final indexes = [
       for (var i = 0; i < lines.length; i++)
-        if (lines[i].isValid && !lines[i].manual) i,
+        if (lines[i].isValid &&
+            !lines[i].manual &&
+            !_slashGroup.hasMatch(lines[i].word))
+          i,
     ];
     if (indexes.length < 2) return lines;
 

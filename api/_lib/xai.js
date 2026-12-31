@@ -519,9 +519,12 @@ function buildStylePrompt(rawStyle, { contexts = true } = {}) {
   return lines.length === 0 ? '' : `Learner preferences:\n${lines.join('\n')}\n\n`;
 }
 
-// A spaced slash separates entries. Preserve indivisible forms like 24/7.
+// Spaces make a slash explicit. Compact slashes between letters also join
+// terms, while embedded numeric forms such as 24/7 stay intact.
 function exampleParts(word) {
-  return String(word || '').trim().split(/\s+[/／]\s+/).filter(Boolean);
+  return String(word || '').trim()
+    .split(/\s+[/／]\s+|(?<=[a-z])\s*[/／]\s*(?=[a-z])/i)
+    .map(part => part.trim()).filter(Boolean);
 }
 
 const legacyFrames = new Set(Object.values(TEMPLATE_BANK).flat().map(make =>
@@ -532,13 +535,20 @@ function isLegacyFrame(sentence, word) {
 
 // Only reviewed examples belong here. Unknown entries can be filled later.
 function safeExample({ word }) {
-  const key = String(word || '').trim().toLowerCase().replace(/\s+[/／]\s+/g, ' / ');
+  const parts = exampleParts(word).map(part => part.toLowerCase());
+  const key = parts.join(' / ');
   if (key === 'speed bump / pothole' || key === 'pothole / speed bump') {
-    return {
-      sentence: 'I slowed down for the speed bump but still hit a pothole.',
-      translation: 'Tôi chạy chậm lại để qua gờ giảm tốc nhưng vẫn cán phải ổ gà.',
-      target: 'speed bump',
+    const reviewed = {
+      'speed bump': {
+        sentence: 'I slowed down to go over the speed bump.',
+        translation: 'Tôi giảm tốc để đi qua gờ giảm tốc.',
+      },
+      pothole: {
+        sentence: 'We hit a pothole on the way home.',
+        translation: 'Trên đường về, chúng tôi cán phải ổ gà.',
+      },
     };
+    return packExamples(parts.map(target => ({ ...reviewed[target], target })));
   }
   return { sentence: '', translation: '', target: '' };
 }
@@ -546,15 +556,16 @@ function safeExample({ word }) {
 function buildExamplePrompt({ word, meaning, wordType, topicTag, style }) {
   const w = String(word || '').trim();
   const parts = exampleParts(w);
+  const grouped = parts.length > 1;
   const topic = String(topicTag || '').trim();
-  return `You write ONE natural English example sentence for a Vietnamese learner, plus its natural Vietnamese translation.
+  return `Write ${grouped ? parts.length : 'one'} natural English example ${grouped ? 'sentences' : 'sentence'} for a Vietnamese learner, each with its own natural Vietnamese translation.
 
 Create a fresh, concrete scene that makes the meaning obvious: a person doing something, a place, an object or a moment in time. Let the context teach the meaning instead of explaining it.
 
 Rules:
-- Exactly one sentence, 5-20 words.
-- ${parts.length > 1
-    ? 'These are separate terms: ' + JSON.stringify(parts) + '. Use both in a natural contrast or sequence if useful. Otherwise use just one with its matching meaning. Never copy a slash-separated list into either language.'
+- Each example is exactly one sentence, 5-20 words.
+- ${grouped
+    ? 'Write one example for each of these terms in this exact order: ' + JSON.stringify(parts) + '. The terms may be synonyms, opposites, or related forms. Use the meaning of each term in its own sentence. Do not copy the slash-separated list into a sentence or a translation.'
     : 'Use the target naturally, allowing normal inflection and capitalization.'}
 - Check physical plausibility, collocations and the intended sense before answering. Use a realistic action and consequence. Never describe studying the word itself.
 - Translate the whole scene idiomatically. Do not paste dictionary glosses, part-of-speech tags or unused alternatives into the translation.
@@ -568,28 +579,54 @@ Part of speech: ${wordType || 'unknown'}
 Vietnamese meaning: ${parts.length > 1 ? meaning || 'infer from context' : meaning ? firstMeaning(meaning) : 'infer from context'}
 Topic: ${topic || 'general'}
 
-Reply with JSON only: {"sentence":"...","translation":"..."}`;
+Reply with JSON only: ${grouped
+    ? '{"examples":[{"sentence":"...","translation":"..."}]}'
+    : '{"sentence":"...","translation":"..."}'}`;
 }
 
-function normalizeGeneratedExample(parsed, word) {
-  const sentence = clean(parsed?.sentence, 240);
-  const translation = clean(parsed?.translation, 1000);
+function normalizeExamplePair(parsed, target) {
+  const sentence = clean(parsed?.sentence, 240).replace(/\s+/g, ' ');
+  const translation = clean(parsed?.translation, 1000).replace(/\s+/g, ' ');
   if (!sentence || !translation) throw new Error('AI returned an empty example');
-  const parts = exampleParts(word);
   if (/\s+[/／]\s+/.test(sentence) || /\s+[/／]\s+/.test(translation)) {
     throw new Error('AI copied a list instead of writing an example');
   }
   if (exampleWords(sentence).length < 3 || sentence.toLowerCase() === translation.toLowerCase()) {
     throw new Error('Incomplete or untranslated example');
   }
-  if (parts.some(part => isLegacyFrame(sentence, part))) {
+  if (target && isLegacyFrame(sentence, target)) {
     throw new Error('Generic template example');
   }
-  const target = parts.find(part => exampleContainsTarget(sentence, part)) || '';
-  if (parts.length && !target) {
+  if (target && !exampleContainsTarget(sentence, target)) {
     throw new Error('AI example is missing the target word');
   }
   return { sentence, translation, target };
+}
+
+// Parallel lines preserve the existing string fields for older clients.
+function packExamples(examples) {
+  return {
+    sentence: examples.map(example => example.sentence).join('\n'),
+    translation: examples.map(example => example.translation).join('\n'),
+    target: examples.map(example => example.target).join(' / '),
+  };
+}
+
+function normalizeGeneratedExample(parsed, word) {
+  const parts = exampleParts(word);
+  if (parts.length < 2) return normalizeExamplePair(parsed, parts[0] || '');
+  if (!Array.isArray(parsed?.examples) || parsed.examples.length !== parts.length) {
+    throw new Error('Invalid example count: expected one example per term');
+  }
+  const examples = parts.map((part, index) => normalizeExamplePair(parsed.examples[index], part));
+  if (new Set(examples.map(example => normalizeSentenceKey(example.sentence))).size !== examples.length) {
+    throw new Error('Invalid example: each term needs a distinct sentence');
+  }
+  const result = packExamples(examples);
+  if (result.sentence.length > 1000 || result.translation.length > 1000 || result.target.length > 255) {
+    throw new Error('Invalid example length');
+  }
+  return result;
 }
 
 // Tu placeholder trong cum (vd "put someone down", "give something up"): nguoi
@@ -602,6 +639,8 @@ const EXAMPLE_PLACEHOLDERS = new Set([
 const IRREGULAR_EXAMPLE_FORMS = new Map([
   ['be', ['am', 'is', 'are', 'was', 'were', 'been', 'being']],
   ['give', ['gave', 'given']],
+  ['get', ['got', 'gotten']],
+  ['hold', ['held']],
 ]);
 
 // Tach cau/cum thanh cac tu thuong: ha chu thuong, bo dau cau va so huu cach.
@@ -710,6 +749,7 @@ function normalizeClassifyResult(parsed, words) {
 // Nghia tieng Viet + loai tu + cum tu cho mot tu.
 function buildWordInfoPrompt({ word, style }) {
   const w = String(word || '').trim();
+  const grouped = exampleParts(w).length > 1;
   return `You describe ONE English word or phrase for a Vietnamese learner.
 The learner's goal: everyday communication + working in IT (software / office).
 
@@ -723,7 +763,9 @@ Rules:
   * interjection for exclamations (wow, oops)
 - "collocations": 2-3 most useful collocations/short phrases the learner should
   know (<= 60 characters each, e.g. "comply with", "raise an alert").
-- Pick the meaning a learner most needs first; do not list several senses.
+- ${grouped
+    ? 'Give the main Vietnamese meaning for each slash-separated term in the same order, separated by " / ". Keep both even if one is a synonym or an opposite.'
+    : 'Pick the meaning a learner most needs first; do not list several senses.'}
 - "synonyms": up to 3 single English words that carry the SAME meaning and could
   replace this word in the same sentence (verbose -> wordy). Empty array when
   there is none. Never repeat the word itself, no multi-word phrases.
@@ -846,13 +888,21 @@ function similarFrame(a, b) {
 
 // No await between comparing and reserving: concurrent workers share this gate.
 function reserveExample(used, example, seed = false) {
-  const key = normalizeSentenceKey(example.sentence);
-  const frame = exampleFrame(example.sentence, example.target);
+  const sentences = example.sentence.split(/\r?\n/);
+  const targets = exampleParts(example.target);
+  const entries = sentences.length > 1 && sentences.length === targets.length
+    ? sentences.map((sentence, index) => ({ sentence, target: targets[index] }))
+    : [example];
   let frames = batchFrames.get(used);
   if (!frames) batchFrames.set(used, frames = []);
-  if (!seed && (used.has(key) || frames.some(old => similarFrame(old, frame)))) return false;
-  used.add(key);
-  frames.push(frame);
+  const keys = entries.map(entry => normalizeSentenceKey(entry.sentence));
+  const newFrames = entries.map(entry => exampleFrame(entry.sentence, entry.target));
+  if (!seed && (
+    keys.some(key => used.has(key)) ||
+    newFrames.some(frame => frames.some(old => similarFrame(old, frame)))
+  )) return false;
+  keys.forEach(key => used.add(key));
+  frames.push(...newFrames);
   return true;
 }
 

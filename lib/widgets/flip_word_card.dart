@@ -6,6 +6,7 @@ import 'favorite_button.dart';
 import 'synonym_block.dart';
 import 'topic_tag_badge.dart';
 import 'word_type_badge.dart';
+import 'example_pairs.dart';
 
 /// Flashcard 3D lật mặt trước/sau dùng chung cho Recent + Category.
 /// Mặt trước: badges, từ lớn căn giữa + loa, phiên âm, gợi ý lật.
@@ -389,41 +390,6 @@ class _CardBack extends StatelessWidget {
     required this.onSpeak,
   });
 
-  Widget _buildExampleSentence() {
-    final baseStyle = TextStyle(
-      fontFamily: 'Be Vietnam Pro',
-      fontSize: 15,
-      fontWeight: FontWeight.w500,
-      color: theme.colorScheme.onSurface,
-      height: 1.55,
-    );
-    // Light mode: nen trang sach -> nhu cao tu can hoc bang den dam.
-    final highlight = theme.brightness == Brightness.dark
-        ? accent
-        : theme.colorScheme.onSurface;
-    final target = (exampleTarget ?? '').trim();
-    // Khong gioi han dong: vi du dai hien thi tron ven, the tu cao len va
-    // danh sach cuon de doc tiep (truoc day bi cat o 3 dong + ellipsis).
-    if (target.isEmpty || !example.toLowerCase().contains(target.toLowerCase())) {
-      return Text(example, style: baseStyle);
-    }
-    final lower = example.toLowerCase();
-    final idx = lower.indexOf(target.toLowerCase());
-    return Text.rich(
-      TextSpan(
-        style: baseStyle,
-        children: [
-          TextSpan(text: example.substring(0, idx)),
-          TextSpan(
-            text: example.substring(idx, idx + target.length),
-            style: TextStyle(fontWeight: FontWeight.w700, color: highlight),
-          ),
-          TextSpan(text: example.substring(idx + target.length)),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -536,20 +502,28 @@ class _CardBack extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  _buildExampleSentence(),
-                  if (exampleTranslation != null && exampleTranslation!.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      '→ ${exampleTranslation!}',
-                      style: TextStyle(
-                        fontFamily: 'Be Vietnam Pro',
-                        fontSize: 13,
-                        fontStyle: FontStyle.italic,
-                        height: 1.5,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+                  ExamplePairs(
+                    sentence: example,
+                    translation: exampleTranslation,
+                    target: exampleTarget,
+                    highlightColor: theme.brightness == Brightness.dark
+                        ? accent
+                        : theme.colorScheme.onSurface,
+                    sentenceStyle: TextStyle(
+                      fontFamily: 'Be Vietnam Pro',
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: theme.colorScheme.onSurface,
+                      height: 1.55,
                     ),
-                  ],
+                    translationStyle: TextStyle(
+                      fontFamily: 'Be Vietnam Pro',
+                      fontSize: 13,
+                      fontStyle: FontStyle.italic,
+                      height: 1.5,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 ],
               ),
             ),

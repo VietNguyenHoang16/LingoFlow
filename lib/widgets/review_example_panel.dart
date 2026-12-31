@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'synonym_block.dart';
+import 'example_pairs.dart';
 
 /// Panel ví dụ kiểu mặt sau flashcard cho màn Review.
 /// Nền sáng, chữ tối — đặt dưới thẻ đáp án gradient sau khi người dùng
@@ -27,40 +28,6 @@ class ReviewExamplePanel extends StatelessWidget {
     this.compact = false,
     required this.onSpeak,
   });
-
-  Widget _buildSentence(ThemeData theme) {
-    final baseStyle = TextStyle(
-      fontFamily: 'Be Vietnam Pro',
-      fontSize: compact ? 14 : 15,
-      fontWeight: FontWeight.w500,
-      color: theme.colorScheme.onSurface,
-      height: 1.55,
-    );
-    // Light mode: nen trang sach -> nhu cao tu can hoc bang den dam.
-    final highlight = theme.brightness == Brightness.dark
-        ? accent
-        : theme.colorScheme.onSurface;
-    final t = (target ?? '').trim();
-    // Khong gioi han dong: cau vi du dai hien thi tron ven, ca trang cuon
-    // de doc tiep (truoc day bi cat o 3 dong + ellipsis).
-    if (t.isEmpty || !example.toLowerCase().contains(t.toLowerCase())) {
-      return Text(example, style: baseStyle);
-    }
-    final idx = example.toLowerCase().indexOf(t.toLowerCase());
-    return Text.rich(
-      TextSpan(
-        style: baseStyle,
-        children: [
-          TextSpan(text: example.substring(0, idx)),
-          TextSpan(
-            text: example.substring(idx, idx + t.length),
-            style: TextStyle(fontWeight: FontWeight.w700, color: highlight),
-          ),
-          TextSpan(text: example.substring(idx + t.length)),
-        ],
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -157,20 +124,28 @@ class ReviewExamplePanel extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  _buildSentence(theme),
-                  if (translation != null && translation!.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      '→ ${translation!}',
-                      style: TextStyle(
-                        fontFamily: 'Be Vietnam Pro',
-                        fontSize: compact ? 12 : 13,
-                        fontStyle: FontStyle.italic,
-                        height: 1.5,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+                  ExamplePairs(
+                    sentence: example,
+                    translation: translation,
+                    target: target,
+                    highlightColor: theme.brightness == Brightness.dark
+                        ? accent
+                        : theme.colorScheme.onSurface,
+                    sentenceStyle: TextStyle(
+                      fontFamily: 'Be Vietnam Pro',
+                      fontSize: compact ? 14 : 15,
+                      fontWeight: FontWeight.w500,
+                      color: theme.colorScheme.onSurface,
+                      height: 1.55,
                     ),
-                  ],
+                    translationStyle: TextStyle(
+                      fontFamily: 'Be Vietnam Pro',
+                      fontSize: compact ? 12 : 13,
+                      fontStyle: FontStyle.italic,
+                      height: 1.5,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 ],
               ),
             ),

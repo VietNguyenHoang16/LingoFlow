@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import 'example_pairs.dart';
 
 class ExampleCard extends StatelessWidget {
   final String example;
@@ -72,32 +73,26 @@ class ExampleCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 2),
-                  // Mac dinh khong gioi han dong (vi du dai hien thi du); man
-                  // luyen tap truyen maxLines de giu moi thu trong 1 khung.
-                  Text(
-                    example,
+                  ExamplePairs(
+                    sentence: example,
+                    translation: translation,
                     maxLines: maxLines,
-                    overflow: maxLines == null ? null : TextOverflow.ellipsis,
-                    style: TextStyle(
+                    translationPrefix: '',
+                    translationGap: 2,
+                    sentenceStyle: TextStyle(
                       fontFamily: 'Be Vietnam Pro',
                       fontSize: 13,
                       fontStyle: FontStyle.italic,
                       color: accentColor.withAlpha(180),
                       height: 1.5,
                     ),
-                  ),
-                  if (translation != null && translation!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      translation!,
-                      style: TextStyle(
-                        fontFamily: 'Be Vietnam Pro',
-                        fontSize: 12,
-                        color: accentColor.withAlpha(150),
-                        height: 1.5,
-                      ),
+                    translationStyle: TextStyle(
+                      fontFamily: 'Be Vietnam Pro',
+                      fontSize: 12,
+                      color: accentColor.withAlpha(150),
+                      height: 1.5,
                     ),
-                  ],
+                  ),
                 ],
               ),
             ),

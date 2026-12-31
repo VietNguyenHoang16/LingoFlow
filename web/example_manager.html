@@ -67,6 +67,7 @@
     .preview-title { color: #667085; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
     .preview-sentence { margin-top: 6px; line-height: 1.55; }
     .preview-translation { margin-top: 4px; color: #667085; line-height: 1.55; }
+    .preview-example-pair { margin-top: 10px; white-space: pre-wrap; }
     .card-error { min-height: 18px; color: #b42318; font-size: 13px; }
     .state-box { padding: 36px 18px; color: #98a2b3; text-align: center; font-size: 14px; display: grid; gap: 12px; justify-items: center; }
     .skeleton { height: 92px; border-radius: 14px; background: linear-gradient(90deg, #eef1f6 25%, #f7f9fc 50%, #eef1f6 75%); background-size: 200% 100%; animation: shimmer 1.2s infinite; border: 1px solid #e5e9f2; }
@@ -252,10 +253,28 @@
         form.append(g);
       }
       const preview = el('div', null, 'preview');
-      const ps = el('div', null, 'preview-sentence');
-      const pt = el('div', null, 'preview-translation');
-      preview.append(el('div', 'Xem trước', 'preview-title'), ps, pt);
-      const upd = () => { renderHighlight(ps, sentence.value.trim(), target.value.trim()); pt.textContent = translation.value.trim(); };
+      const pairs = el('div');
+      preview.append(el('div', 'Xem trước', 'preview-title'), pairs);
+      const upd = () => {
+        const english = sentence.value.trim();
+        const vietnamese = translation.value.trim();
+        const sentences = english.split('\n');
+        const translations = vietnamese.split('\n');
+        const targets = target.value.trim().split(' / ');
+        const paired = sentences.length > 1 && sentences.length === translations.length
+          && sentences.every(line => line.trim()) && translations.every(line => line.trim());
+        pairs.replaceChildren();
+        (paired ? sentences : [english]).forEach((text, index) => {
+          if (!text) return;
+          const pair = el('div', null, 'preview-example-pair');
+          const line = el('div', null, 'preview-sentence');
+          renderHighlight(line, text, paired
+            ? (targets.length === sentences.length ? targets[index] : '')
+            : target.value.trim());
+          pair.append(line, el('div', paired ? translations[index] : vietnamese, 'preview-translation'));
+          pairs.append(pair);
+        });
+      };
       sentence.addEventListener('input', upd); translation.addEventListener('input', upd); target.addEventListener('input', upd);
       upd();
       form.append(preview);
@@ -276,7 +295,7 @@
       inner.append(form);
       body.append(inner);
       card.append(body);
-      card._refs = { badge, sentence, translation, target, ps, pt, err, del, save };
+      card._refs = { badge, sentence, translation, target, upd, err, del, save };
       return card;
     }
 
@@ -404,8 +423,7 @@
         r.sentence.value = updated.exampleSentence || '';
         r.translation.value = updated.exampleTranslation || '';
         r.target.value = updated.exampleTarget || '';
-        renderHighlight(r.ps, r.sentence.value.trim(), r.target.value.trim());
-        r.pt.textContent = r.translation.value.trim();
+        r.upd();
         badge.textContent = updated.exampleSentence ? 'Đã có ví dụ' : 'Chưa có ví dụ';
         badge.className = `badge${updated.exampleSentence ? ' done' : ''}`;
         r.del.disabled = !updated.exampleSentence;
@@ -428,7 +446,7 @@
         row.exampleSentence = ''; row.exampleTranslation = ''; row.exampleTarget = '';
         const r = card._refs;
         r.sentence.value = ''; r.translation.value = ''; r.target.value = row.word || '';
-        r.ps.replaceChildren(); r.pt.textContent = '';
+        r.upd();
         badge.textContent = 'Chưa có ví dụ';
         badge.className = 'badge';
         setStatus('Đã xóa ví dụ.');

@@ -393,7 +393,8 @@ class _BulkImportDialogState extends State<BulkImportDialog> {
       children: [
         Text(
           'Mỗi dòng một từ. Chỉ ghi từ (vd serendipity) thì AI tự lấy nghĩa, phân '
-          'loại và gộp từ đồng nghĩa. Viết theo quy tắc POS :: từ :: nghĩa :: common '
+          'loại và gộp từ đồng nghĩa. Dùng / để giữ các từ hoặc cụm từ trên cùng một thẻ, '
+          'mỗi vế có ví dụ riêng. Viết theo quy tắc POS :: từ :: nghĩa :: common '
           'để nhập thủ công, vd 2 :: give up :: từ bỏ :: quit · abandon (không cần AI). '
           'Từ đã có mà bạn ghi nghĩa mới theo quy tắc này thì nghĩa mới được nối '
           'vào sau bằng dấu ;. Dòng bắt đầu # là comment, dòng trống bị bỏ qua.',

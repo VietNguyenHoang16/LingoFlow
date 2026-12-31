@@ -257,16 +257,17 @@ void main() {
     expect(enriched[1].isValid, isFalse);
   });
 
-  test('gop nhom dong nghia viet tren cung dong: verbose/wordy', () {
-    final lines = importer.parseWords('verbose/wordy, 24/7, resilient');
-    expect(lines, hasLength(3));
-    expect(lines[0].word, 'verbose');
-    expect(lines[0].synonyms, ['wordy']);
-    expect(lines[0].commonSynonyms, 'wordy');
-    // So khong bi tach thanh nhom.
-    expect(lines[1].word, '24/7');
-    expect(lines[1].synonyms, isEmpty);
-    expect(lines[2].word, 'resilient');
+  test('preserves slash groups for example generation', () {
+    final lines = importer.parseWords(
+      'verbose/wordy, 24/7, resilient\nhold someone up / get held up',
+    );
+    expect(lines.map((line) => line.word), [
+      'verbose/wordy',
+      '24/7',
+      'resilient',
+      'hold someone up / get held up',
+    ]);
+    expect(lines.every((line) => line.synonyms.isEmpty), isTrue);
   });
 
   test('nhom dong nghia dung dau = va toi da 3 tu phu', () {

@@ -160,6 +160,23 @@ void main() {
     );
   });
 
+  testWidgets('shows each example directly above its own translation', (tester) async {
+    const first = 'I held you up at the door.';
+    const second = 'We got held up in traffic.';
+    await tester.pumpWidget(_card(
+      flipped: true,
+      word: 'hold someone up / get held up',
+      example: '$first\n$second',
+      exampleTranslation: 'Tôi đã làm bạn chậm lại.\nChúng tôi bị kẹt xe.',
+    ));
+    await tester.pumpAndSettle();
+
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(top(first), lessThan(top('→ Tôi đã làm bạn chậm lại.')));
+    expect(top('→ Tôi đã làm bạn chậm lại.'), lessThan(top(second)));
+    expect(top(second), lessThan(top('→ Chúng tôi bị kẹt xe.')));
+  });
+
   testWidgets('tim yeu thich khong lat the', (tester) async {
     var toggled = 0;
     var tapped = 0;
