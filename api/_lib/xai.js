@@ -519,8 +519,33 @@ function buildStylePrompt(rawStyle, { contexts = true } = {}) {
   return lines.length === 0 ? '' : `Learner preferences:\n${lines.join('\n')}\n\n`;
 }
 
+// A spaced slash separates entries. Preserve indivisible forms like 24/7.
+function exampleParts(word) {
+  return String(word || '').trim().split(/\s+[/／]\s+/).filter(Boolean);
+}
+
+const legacyFrames = new Set(Object.values(TEMPLATE_BANK).flat().map(make =>
+  make('__target__', '').sentence.toLowerCase()));
+function isLegacyFrame(sentence, word) {
+  return legacyFrames.has(sentence.toLowerCase().replace(word.toLowerCase(), () => '__target__'));
+}
+
+// Only reviewed examples belong here. Unknown entries can be filled later.
+function safeExample({ word }) {
+  const key = String(word || '').trim().toLowerCase().replace(/\s+[/／]\s+/g, ' / ');
+  if (key === 'speed bump / pothole' || key === 'pothole / speed bump') {
+    return {
+      sentence: 'I slowed down for the speed bump but still hit a pothole.',
+      translation: 'Tôi chạy chậm lại để qua gờ giảm tốc nhưng vẫn cán phải ổ gà.',
+      target: 'speed bump',
+    };
+  }
+  return { sentence: '', translation: '', target: '' };
+}
+
 function buildExamplePrompt({ word, meaning, wordType, topicTag, style }) {
   const w = String(word || '').trim();
+  const parts = exampleParts(w);
   const topic = String(topicTag || '').trim();
   return `You write ONE natural English example sentence for a Vietnamese learner, plus its natural Vietnamese translation.
 
@@ -528,7 +553,11 @@ Create a fresh, concrete scene that makes the meaning obvious: a person doing so
 
 Rules:
 - Exactly one sentence, 5-20 words.
-- The sentence MUST contain the target word exactly as written (capitalization may differ).
+- ${parts.length > 1
+    ? 'These are separate terms: ' + JSON.stringify(parts) + '. Use both in a natural contrast or sequence if useful. Otherwise use just one with its matching meaning. Never copy a slash-separated list into either language.'
+    : 'Use the target naturally, allowing normal inflection and capitalization.'}
+- Check physical plausibility, collocations and the intended sense before answering. Use a realistic action and consequence. Never describe studying the word itself.
+- Translate the whole scene idiomatically. Do not paste dictionary glosses, part-of-speech tags or unused alternatives into the translation.
 - If the target is a phrase with a generic placeholder (someone / something / somebody), put a concrete person or thing there instead, but keep every other word of the phrase in the same order (target "put someone down" -> "He put his colleague down.").
 - Do not follow a fixed sentence pattern and do not reuse clichés. Avoid openings like "The ___ was ...", "I usually ...", "Every day ..." or "Today ..." unless that is truly the most natural choice.
 - Write in natural, correct English at whatever level the word itself needs: simple for common words, more advanced for advanced words. No definition, no quotes around the sentence.
@@ -536,7 +565,7 @@ Rules:
 
 ${buildStylePrompt(style)}Word: ${w}
 Part of speech: ${wordType || 'unknown'}
-Vietnamese meaning: ${firstMeaning(meaning)}
+Vietnamese meaning: ${parts.length > 1 ? meaning || 'infer from context' : meaning ? firstMeaning(meaning) : 'infer from context'}
 Topic: ${topic || 'general'}
 
 Reply with JSON only: {"sentence":"...","translation":"..."}`;
@@ -546,8 +575,18 @@ function normalizeGeneratedExample(parsed, word) {
   const sentence = clean(parsed?.sentence, 240);
   const translation = clean(parsed?.translation, 1000);
   if (!sentence || !translation) throw new Error('AI returned an empty example');
-  const target = String(word || '').trim();
-  if (target && !exampleContainsTarget(sentence, target)) {
+  const parts = exampleParts(word);
+  if (/\s+[/／]\s+/.test(sentence) || /\s+[/／]\s+/.test(translation)) {
+    throw new Error('AI copied a list instead of writing an example');
+  }
+  if (exampleWords(sentence).length < 3 || sentence.toLowerCase() === translation.toLowerCase()) {
+    throw new Error('Incomplete or untranslated example');
+  }
+  if (parts.some(part => isLegacyFrame(sentence, part))) {
+    throw new Error('Generic template example');
+  }
+  const target = parts.find(part => exampleContainsTarget(sentence, part)) || '';
+  if (parts.length && !target) {
     throw new Error('AI example is missing the target word');
   }
   return { sentence, translation, target };
@@ -597,7 +636,7 @@ function exampleContainsTarget(sentence, target) {
   const words = exampleWords(text);
   if (words.length === 0) return false;
   // Fast path: giu nguyen hanh vi cu khi tu/cum xuat hien nguyen van.
-  if (text.toLowerCase().includes(raw.toLowerCase())) return true;
+  if ((' ' + words.join(' ') + ' ').includes(' ' + exampleWords(raw).join(' ') + ' ')) return true;
   const tokens = exampleWords(raw).filter((t) => !EXAMPLE_PLACEHOLDERS.has(t));
   if (tokens.length === 0) return true; // cum chi gom placeholder
   let matched = 0;
@@ -938,6 +977,7 @@ module.exports = {
   primaryType,
   sanitizeAiConfigs,
   templateExample,
+  safeExample,
   testAiProvider,
   MAX_AI_PROVIDERS,
   // Ten moi theo provider Gemini; giu ten cu de test/script cu van chay.
