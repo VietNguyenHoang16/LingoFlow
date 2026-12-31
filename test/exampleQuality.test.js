@@ -25,3 +25,33 @@ test('reject substring matches and keep 24/7 intact',()=>{
   assert.throws(()=>check({...good,sentence:'I took the train home.'},'rain'));
   assert.equal(check({...good,sentence:'This store is open 24/7.'},'24/7').target,'24/7');
 });
+const {reserveExample,createAiChain}=require('../api/_lib/xai');
+test('different terms, same frame or minor substitutions',()=>{
+  const used=new Set();
+  reserveExample(used,{sentence:'We hit a pothole on the way home.',target:'pothole'},true);
+  assert.equal(reserveExample(used,{sentence:'They hit a speed bump on the way home!',target:'speed bump'}),false);
+  assert.equal(reserveExample(used,{sentence:'Slow down before the next speed bump.',target:'speed bump'}),true);
+  assert.equal(reserveExample(used,{sentence:'Slow down before the next speed bump.',target:'slow down'}),false);
+});
+test('parallel workers retry repeated frames and stop after three attempts',async t=>{
+  const prompts=[];
+  let stuck=false;
+  t.mock.method(globalThis,'fetch',async (_,request)=>{
+    const prompt=JSON.parse(request.body).messages[0].content;
+    prompts.push(prompt);
+    const word=prompt.match(/^Word: (.+)$/m)[1];
+    const sentence=!stuck && prompt.includes('Rejected for repeating')
+      ? 'Watch out for that '+word+'!'
+      : 'We hit a '+word+' on the way home.';
+    return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({sentence,translation:'Ví dụ thử nghiệm.'})}}]})};
+  });
+  const chain=createAiChain([{baseUrl:'https://example.com/v1',model:'mock',apiKey:'mock'}]);
+  const used=new Set();
+  const results=await Promise.all(['pothole','speed bump'].map(word=>chain.generate({word},{used})));
+  assert.equal(prompts.length,3);
+  assert.equal(results.filter(r=>r.sentence.startsWith('Watch')).length,1);
+  stuck=true;
+  await assert.rejects(chain.generate({word:'barrier'},{used}),/Repeated example/);
+  assert.equal(prompts.length,6);
+  assert.equal(used.size,2);
+});
