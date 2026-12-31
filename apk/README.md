@@ -16,8 +16,10 @@ Link tải nhanh:
 ## Thông tin bản phát hành
 
 - Kích thước: `21,183,488 bytes` (20.20 MB)
-- SHA256: `58D81A3E1F12C16F38FD5E975AD08540A6956D97B793C9AB1F00AC22E58EA394`
+- SHA256: `541B3ED5D89A7BF3146F79C5E7AD26CFDD1ABC79780279C62243B0AE1D6E6400`
 - Ngày build: `01/01/2027` — bản mới nhất:
+  - **Mỗi vế có một ví dụ (v1.2.2+5)** — dấu `/` giữ các từ hoặc cụm từ trên cùng một thẻ,
+    mỗi vế có một câu tiếng Anh và bản dịch riêng. Các cách viết như `24/7` vẫn là một mục.
   - **Hiển thị trọn từ vựng trên thẻ (v1.2.1+4)** — từ và cụm từ dài tự xuống dòng,
     thẻ giãn theo nội dung ở cả hai mặt flashcard, Ôn tập và Luyện tập.
   - **Khoá bảo mật tài khoản & ẩn API key AI (v1.2.0+3)** — bắt buộc **Mật khẩu /
