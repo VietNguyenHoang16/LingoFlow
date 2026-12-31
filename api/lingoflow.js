@@ -9,6 +9,8 @@ const {
   normalizeSentenceKey,
   sanitizeAiConfigs,
   templateExample,
+  safeExample,
+  reserveExample,
   testAiProvider,
 } = require('./_lib/xai');
 
@@ -97,14 +99,12 @@ function isRetryableAiFailure(message) {
   return /quá chậm|quá tải|Không kết nối|Không tạo được|HTTP 5\d\d|không hợp lệ/i.test(text);
 }
 
-// Sinh vi du cho 1 tu. AI loi / cau thieu tu khoa / het thoi gian -> dung mau
-// tinh (templateExample) thay vi nem loi, de thao tac luu tu khong bi chan:
-// nguoi dung van sua duoc tu, chi la cau vi du kem tu nhien hon mot chut.
+// Save the word even when no reliable example is available.
 async function generateExampleOrFallback(input, options) {
   try {
     return await generateExample(input, options);
   } catch (error) {
-    return templateExample(input);
+    return safeExample(input);
   }
 }
 
@@ -184,6 +184,12 @@ const WORD_SELECT_COLS = `vw.id, vw.word, vw.pronunciation, vw.meaning, vw.full_
                 vw.commonness, vw.word_level`;
 
 function mapWordRow(row) {
+  // Correct the known legacy card on read without rewriting user data.
+  if (/^My neighbour keeps the speed bump \/ pothole in a small box\.$/i.test(row.example_sentence || '')) {
+    const fix = safeExample(row);
+    if (fix.sentence) row = { ...row, example_sentence: fix.sentence,
+      example_translation: fix.translation, example_target: fix.target };
+  }
   return {
     id: asInt(row.id),
     word: row.word || '',
@@ -916,7 +922,7 @@ async function handleAction(action, data) {
           // AI loi -> van luu tu, chi thieu 2 thong so nay.
         }
       }
-      // Sinh vi du truoc khi insert: AI loi -> dung mau tinh, tu van duoc luu.
+      // Sinh vi du truoc khi insert: AI loi -> chi dung cau da kiem duyet, tu van duoc luu.
       const example = await generateExampleOrFallback(
         { word: cleanWord, meaning: data.meaning || '', wordType, topicTag, style },
         { timeoutMs: 10000, chain },
@@ -1277,6 +1283,14 @@ async function handleAction(action, data) {
       // Sinh vi du truoc khi insert, gioi han concurrency + tong thoi gian.
       const deadline = Date.now() + BULK_AI_BUDGET_MS;
       const usedSentences = new Set();
+      // Also cover recently saved chunks of an import. Keep history local.
+      const recent = await query(
+        `SELECT vw.example_sentence AS sentence, COALESCE(NULLIF(vw.example_target, ''), vw.word) AS target
+         FROM vocabulary_words vw JOIN vocabulary_lists vl ON vl.id = vw.list_id
+         WHERE vl.user_id = $1 AND COALESCE(vw.example_sentence, '') <> ''
+         ORDER BY vw.id DESC LIMIT 150`, [data.userId],
+      );
+      for (const row of recent) reserveExample(usedSentences, row, true);
       const style = await getUserAiExampleStyle(data.userId);
       const prepared = [];
       const failed = [];
@@ -1302,21 +1316,9 @@ async function handleAction(action, data) {
               deadline,
             });
             prepared.push({ ...info, example });
-          } catch (error) {
-            // AI khong tao duoc vi du (vd cum nhieu tu co placeholder): van luu
-            // tu voi cau mau du phong de khong mat du lieu nguoi dung.
-            try {
-              prepared.push({
-                ...info,
-                example: templateExample(info, { used: usedSentences }),
-              });
-            } catch (_) {
-              failed.push({
-                word: info.word,
-                message: error.message,
-                retryable: isRetryableAiFailure(error.message),
-              });
-            }
+          } catch (_) {
+            // Never replace a rejected example with a repeated template.
+            prepared.push({ ...info, example: { sentence: '', translation: '', target: '' } });
           }
         }
       }
@@ -1535,7 +1537,7 @@ async function handleAction(action, data) {
       const values = [meaning, pronunciation, fullDetails, wordType, topicTag, commonSynonyms];
       let sql = `UPDATE vocabulary_words SET meaning = $1, pronunciation = $2, full_details = $3, word_type = $4, topic_tag = $5,
          common_synonyms = $6`;
-      if (example) {
+      if (example?.sentence) {
         values.push(example.sentence, example.translation, example.target);
         sql += ', example_sentence = $7, example_translation = $8, example_target = $9';
       }
@@ -1544,7 +1546,7 @@ async function handleAction(action, data) {
       sql += ` WHERE id = $${idParam} AND list_id IN (SELECT id FROM vocabulary_lists WHERE user_id = $${userParam})`;
       values.push(wordId, data.userId);
       await query(sql, values);
-      return example;
+      return example?.sentence ? example : null;
     }
 
     case 'updateVocabularyWord': {
@@ -1600,14 +1602,17 @@ async function handleAction(action, data) {
       const metaSql = metaClauses.length > 0 ? `, ${metaClauses.join(', ')}` : '';
       const rows = await query(
         `UPDATE vocabulary_words SET word = $1, pronunciation = $2, meaning = $3, full_details = $4, word_type = $5, topic_tag = $6,
-         common_synonyms = $7, example_sentence = $8, example_translation = $9, example_target = $10,
+         common_synonyms = $7,
+         example_sentence = CASE WHEN $8 = '' AND word = $1 THEN example_sentence ELSE $8 END,
+         example_translation = CASE WHEN $8 = '' AND word = $1 THEN example_translation ELSE $9 END,
+         example_target = CASE WHEN $8 = '' AND word = $1 THEN example_target ELSE $10 END,
          collocations = COALESCE($13, collocations)${metaSql}
          WHERE id = $11 AND list_id IN (SELECT id FROM vocabulary_lists WHERE user_id = $12)
          RETURNING id`,
         values,
       );
       if (rows.length === 0) throw httpError(404, 'NOT_FOUND', 'Khong tim thay tu nay');
-      return example;
+      return example.sentence ? example : null;
     }
 
     // v9: chi cap nhat 2 field phu (do thong dung + trinh do) - dung khi nguoi

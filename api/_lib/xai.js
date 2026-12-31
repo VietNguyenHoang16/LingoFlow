@@ -800,6 +800,58 @@ function exampleErrorMessage(error) {
   return `Không tạo được ví dụ: ${raw}`;
 }
 
+// Keep exact keys compatible with existing Set callers. Scope frames to one import.
+const batchFrames = new WeakMap();
+
+function exampleFrame(sentence, target) {
+  const words = exampleWords(sentence);
+  const tokens = exampleWords(target).filter(t => !EXAMPLE_PLACEHOLDERS.has(t));
+  if (!tokens.length) return words;
+  const hits = [];
+  for (let i = 0; i < words.length && hits.length < tokens.length; i++) {
+    if (exampleTokenMatches(words[i], tokens[hits.length])) hits.push(i);
+  }
+  if (hits.length !== tokens.length) return words;
+  const start = hits[0], end = hits[hits.length - 1];
+  // Prefer the contiguous phrase if a common first token occurred earlier.
+  for (let i = start; i <= words.length - tokens.length; i++) {
+    if (tokens.every((t, j) => exampleTokenMatches(words[i+j], t))) {
+      return [...words.slice(0,i), '#', ...words.slice(i+tokens.length)];
+    }
+  }
+  if (end - start < tokens.length + 3) return [...words.slice(0,start), '#', ...words.slice(end+1)];
+  return words;
+}
+
+function similarFrame(a, b) {
+  const size = Math.max(a.length,b.length);
+  const limit = Math.min(3, Math.floor(size / 5));
+  if (Math.abs(a.length-b.length) > limit) return false;
+  if (!limit) return a.join(' ') === b.join(' ');
+  let row = Array.from({length:b.length+1}, (_,i)=>i);
+  for (let i=1; i<=a.length; i++) {
+    const next = [i];
+    for (let j=1; j<=b.length; j++) {
+      next[j] = Math.min(row[j]+1, next[j-1]+1, row[j-1]+Number(a[i-1] !== b[j-1]));
+    }
+    if (Math.min(...next) > limit) return false;
+    row = next;
+  }
+  return row[b.length] <= limit;
+}
+
+// No await between comparing and reserving: concurrent workers share this gate.
+function reserveExample(used, example, seed = false) {
+  const key = normalizeSentenceKey(example.sentence);
+  const frame = exampleFrame(example.sentence, example.target);
+  let frames = batchFrames.get(used);
+  if (!frames) batchFrames.set(used, frames = []);
+  if (!seed && (used.has(key) || frames.some(old => similarFrame(old, frame)))) return false;
+  used.add(key);
+  frames.push(frame);
+  return true;
+}
+
 function createAiChain(rawConfigs) {
   const configs = sanitizeAiConfigs(rawConfigs);
   const disabled = new Set();
@@ -883,19 +935,18 @@ function createAiChain(rawConfigs) {
     const w = String(word || '').trim();
     if (!w) throw new Error('Thiếu từ để tạo ví dụ.');
     const prompt = buildExamplePrompt({ word: w, meaning, wordType, topicTag, style });
-    return run(
-      prompt,
-      (parsed) => {
-        const example = normalizeGeneratedExample(parsed, w);
-        if (used instanceof Set) {
-          const key = normalizeSentenceKey(example.sentence);
-          if (used.has(key)) throw new Error('AI example is duplicated in this batch');
-          used.add(key);
-        }
-        return example;
-      },
-      { timeoutMs, deadline },
-    );
+    const parse = parsed => normalizeGeneratedExample(parsed, w);
+    if (!(used instanceof Set)) return run(prompt, parse, { timeoutMs, deadline });
+    const until = deadline || Date.now() + timeoutMs;
+    let feedback = 'Choose your own scene and syntax. Avoid stock frames that work equally well with unrelated words.';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (until - Date.now() < 1000) break;
+      const example = await run(prompt + '\n' + feedback, parse, { timeoutMs, deadline: until });
+      if (reserveExample(used, example)) return example;
+      feedback = 'Rejected for repeating a sentence pattern: ' + JSON.stringify(example.sentence)
+        + '. Start over with a different situation, opening, action and sentence structure. Do not just swap names or nouns.';
+    }
+    throw new Error('Repeated example structure in import.');
   }
 
   // Nghia tieng Viet + loai tu cho tu nguoi dung dan vao (import / sua tu).
@@ -972,6 +1023,7 @@ module.exports = {
   normalizeGeneratedWordInfo,
   normalizeClassifyResult,
   normalizeSentenceKey,
+  reserveExample,
   parseJsonContent,
   pickUniqueExample,
   primaryType,
