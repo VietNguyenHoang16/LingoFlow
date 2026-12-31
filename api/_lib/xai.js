@@ -599,7 +599,10 @@ const EXAMPLE_PLACEHOLDERS = new Set([
   'people', 'person',
 ]);
 
-const BE_FORMS = new Set(['be', 'am', 'is', 'are', 'was', 'were', 'been', 'being']);
+const IRREGULAR_EXAMPLE_FORMS = new Map([
+  ['be', ['am', 'is', 'are', 'was', 'were', 'been', 'being']],
+  ['give', ['gave', 'given']],
+]);
 
 // Tach cau/cum thanh cac tu thuong: ha chu thuong, bo dau cau va so huu cach.
 function exampleWords(text) {
@@ -612,10 +615,11 @@ function exampleWords(text) {
     .filter(Boolean);
 }
 
-// Mot tu trong cau co khop voi mot token cua cum khong (cham nhan hau to don gian).
+// Match irregular forms and common suffixes in example sentences.
 function exampleTokenMatches(word, token) {
   if (word === token) return true;
-  if (token === 'be') return BE_FORMS.has(word);
+  if (IRREGULAR_EXAMPLE_FORMS.get(token)?.includes(word)) return true;
+  if (token === 'be') return false;
   for (const suffix of ['s', 'es', 'ed', 'd', 'ing']) {
     if (word === token + suffix) return true;
     // putting/putted: gap doi phu am cuoi.

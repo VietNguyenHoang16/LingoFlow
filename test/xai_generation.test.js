@@ -85,6 +85,18 @@ test('normalize nhan duoc vi du cho cum co placeholder', () => {
   assert.equal(example.sentence, 'He put his colleague down at the meeting.');
 });
 
+test('accepts irregular forms of give in a phrase with a placeholder', () => {
+  const word = 'give someone a ride';
+  const examples = [
+    { sentence: 'I gave my neighbor a ride home.', translation: 'Tôi chở người hàng xóm về nhà.' },
+    { sentence: 'She has given me a ride before.', translation: 'Trước đây cô ấy từng cho tôi đi nhờ.' },
+  ];
+  for (const example of examples) {
+    assert.deepEqual(normalizeGeneratedExample(example, word), { ...example, target: word });
+  }
+  assert.equal(exampleContainsTarget('We went for a ride together.', word), false);
+});
+
 test('loi duoc map sang thong bao tieng Viet ro rang', () => {
   assert.match(exampleErrorMessage(new Error('Missing GEMINI_API_KEY')), /chưa cấu hình AI/);
   assert.match(exampleErrorMessage(new Error('This operation was aborted')), /quá chậm/);

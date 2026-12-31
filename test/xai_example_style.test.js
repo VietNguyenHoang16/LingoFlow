@@ -52,8 +52,7 @@ test('prompt vi du mac dinh uu tien nghia pho bien + boi canh doi song/IT', () =
   assert.match(prompt, /concrete" use "cụ thể, rõ ràng"/);
   assert.match(prompt, /harness" use "tận dụng, khai thác"/);
   assert.match(prompt, /everyday life, work and the office, IT and technology/);
-  // Rang buoc cu phai con nguyen.
-  assert.match(prompt, /The sentence MUST contain the target word exactly as written/);
+  assert.match(prompt, /Use the target naturally, allowing normal inflection and capitalization/);
   // Khong con khoa trinh do A2-B1.
   assert.equal(/A2-B1|A2|B1/.test(prompt), false);
   assert.match(prompt, /natural, correct English at whatever level/);
