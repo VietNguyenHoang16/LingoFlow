@@ -12,7 +12,7 @@ import '../widgets/pwa_install_banner.dart';
 import 'login_page.dart';
 
 /// Phiên bản ứng dụng — đồng bộ với trường `version:` trong `pubspec.yaml`.
-const String kAppVersion = '1.2.0+3';
+const String kAppVersion = '1.2.1+4';
 
 String formatAppVersionLabel([String raw = kAppVersion]) {
   final parts = raw.split('+');

@@ -1499,7 +1499,7 @@ class _RecentPageState extends State<RecentPage> {
                     Row(
                       children: [
                         Flexible(
-                          child: Text(wordText, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(
+                          child: Text(wordText, style: TextStyle(
                             fontFamily: 'Plus Jakarta Sans', fontSize: 17, fontWeight: FontWeight.w700,
                             color: theme.colorScheme.onSurface,
                           )),
@@ -1657,8 +1657,6 @@ class _SearchResultRow extends StatelessWidget {
                     children: [
                       Text(
                         word,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontFamily: 'Plus Jakarta Sans',
                           fontSize: 15,

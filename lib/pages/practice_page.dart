@@ -940,8 +940,6 @@ class _PracticePageState extends State<PracticePage> {
                           child: Center(
                             child: Text(
                               _getMaskedWord(currentWord['word'], hintLevel: _hintLevel),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: maskedFont,
@@ -1093,8 +1091,6 @@ class _PracticePageState extends State<PracticePage> {
           Text(
             wordText,
             textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: compact ? 21 : 24,
               fontWeight: FontWeight.bold,
@@ -1339,8 +1335,6 @@ class _PracticePageState extends State<PracticePage> {
               Text(
                 wordText,
                 textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: compact ? 38 : 48,
                   fontWeight: FontWeight.w800,

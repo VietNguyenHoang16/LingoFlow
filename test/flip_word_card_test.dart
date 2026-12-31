@@ -28,6 +28,7 @@ const _hugeTranslation =
 
 Widget _card({
   required bool flipped,
+  String word = _longWord,
   String example = _longExample,
   String? exampleTranslation = _longTranslation,
   String meaning = _longMeaning,
@@ -37,7 +38,7 @@ Widget _card({
         body: SingleChildScrollView(
           child: FlipWordCard(
             isFlipped: flipped,
-            word: _longWord,
+            word: word,
             pronunciation: 'pronunciation-very-long-test',
             meaning: meaning,
             wordType: 'noun',
@@ -74,7 +75,7 @@ void main() {
     await tester.pumpWidget(_card(flipped: false));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.textContaining('antidisestablishmentarianism'), findsOneWidget);
+    expect(_paragraphWith(tester, _longWord).didExceedMaxLines, isFalse);
   });
 
   testWidgets('mat sau FlipWordCard khong overflow o 320px', (tester) async {
@@ -84,8 +85,26 @@ void main() {
     await tester.pumpWidget(_card(flipped: true));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    expect(_paragraphWith(tester, _longWord).didExceedMaxLines, isFalse);
     expect(find.textContaining('Nghia rat dai'), findsOneWidget);
     expect(find.textContaining('Ban dich rat dai'), findsOneWidget);
+  });
+
+  testWidgets('a long unbroken word wraps and shows its last letter', (tester) async {
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final word = 'supercalifragilisticexpialidocious' * 3;
+    await tester.pumpWidget(_card(flipped: false, word: word));
+    await tester.pumpAndSettle();
+
+    final paragraph = _paragraphWith(tester, word);
+    final lastLetter = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: word.length - 1, extentOffset: word.length),
+    ).single;
+    expect(paragraph.didExceedMaxLines, isFalse);
+    expect(lastLetter.right, lessThanOrEqualTo(paragraph.size.width));
+    expect(lastLetter.bottom, lessThanOrEqualTo(paragraph.size.height));
   });
 
   testWidgets('mat sau hien day du vi du dai, khong cat bot o 320px',

@@ -1626,8 +1626,6 @@ class _ReviewPageState extends State<ReviewPage>
             child: Text(
               _getMaskedWord(currentWord['word'] ?? '', hintLevel: _hintLevel),
               textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: compact ? 15 : 18,
                 letterSpacing: 2,
@@ -1715,8 +1713,6 @@ class _ReviewPageState extends State<ReviewPage>
         Text(
           wordText,
           textAlign: TextAlign.center,
-          maxLines: compact ? 2 : 3,
-          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontFamily: 'Plus Jakarta Sans',
             fontSize: compact ? 24 : 30,
@@ -1791,8 +1787,6 @@ class _ReviewPageState extends State<ReviewPage>
     return Text(
       wordText,
       textAlign: TextAlign.center,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
       style: wordStyle,
     );
   }

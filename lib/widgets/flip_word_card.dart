@@ -267,8 +267,6 @@ class _CardFront extends StatelessWidget {
                       child: Text(
                         word,
                         textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontFamily: 'Plus Jakarta Sans',
                           fontSize: 28,
@@ -447,8 +445,6 @@ class _CardBack extends StatelessWidget {
               Expanded(
                 child: Text(
                   word,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: 'Plus Jakarta Sans',
                     fontSize: 20,

@@ -23,7 +23,7 @@ class AnswerDiffText extends StatelessWidget {
   final TextDecoration replacedDecoration;
 
   final TextAlign textAlign;
-  final int maxLines;
+  final int? maxLines;
 
   const AnswerDiffText({
     super.key,
@@ -33,7 +33,7 @@ class AnswerDiffText extends StatelessWidget {
     required this.mismatchColor,
     this.replacedDecoration = TextDecoration.underline,
     this.textAlign = TextAlign.center,
-    this.maxLines = 2,
+    this.maxLines,
   });
 
   /// Dấu chỉ dùng được khi dựng lại đúng chuỗi gốc (cùng số ký tự + cùng thứ tự).
@@ -107,7 +107,7 @@ class AnswerDiffText extends StatelessWidget {
         text,
         textAlign: textAlign,
         maxLines: maxLines,
-        overflow: TextOverflow.ellipsis,
+        overflow: maxLines == null ? null : TextOverflow.ellipsis,
         style: baseStyle,
       );
     }
@@ -116,7 +116,7 @@ class AnswerDiffText extends StatelessWidget {
       TextSpan(style: baseStyle, children: _buildSpans()),
       textAlign: textAlign,
       maxLines: maxLines,
-      overflow: TextOverflow.ellipsis,
+      overflow: maxLines == null ? null : TextOverflow.ellipsis,
     );
   }
 }
