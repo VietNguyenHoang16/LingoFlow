@@ -10,6 +10,7 @@ const {
   sanitizeAiConfigs,
   templateExample,
   safeExample,
+  reserveExample,
   testAiProvider,
 } = require('./_lib/xai');
 
@@ -1282,6 +1283,14 @@ async function handleAction(action, data) {
       // Sinh vi du truoc khi insert, gioi han concurrency + tong thoi gian.
       const deadline = Date.now() + BULK_AI_BUDGET_MS;
       const usedSentences = new Set();
+      // Also cover recently saved chunks of an import. Keep history local.
+      const recent = await query(
+        `SELECT vw.example_sentence AS sentence, COALESCE(NULLIF(vw.example_target, ''), vw.word) AS target
+         FROM vocabulary_words vw JOIN vocabulary_lists vl ON vl.id = vw.list_id
+         WHERE vl.user_id = $1 AND COALESCE(vw.example_sentence, '') <> ''
+         ORDER BY vw.id DESC LIMIT 150`, [data.userId],
+      );
+      for (const row of recent) reserveExample(usedSentences, row, true);
       const style = await getUserAiExampleStyle(data.userId);
       const prepared = [];
       const failed = [];
@@ -1308,7 +1317,8 @@ async function handleAction(action, data) {
             });
             prepared.push({ ...info, example });
           } catch (_) {
-            prepared.push({ ...info, example: safeExample(info) });
+            // Never replace a rejected example with a repeated template.
+            prepared.push({ ...info, example: { sentence: '', translation: '', target: '' } });
           }
         }
       }
